@@ -275,6 +275,16 @@ input[type="search"].has-custom-clear::-webkit-search-cancel-button {
 .rise-stagger > :nth-child(8) { animation-delay: 210ms; }
 .rise-stagger > :nth-child(n + 9) { animation-delay: 240ms; }
 
+/* スマホ：貼り付いた地図（max(14rem,36dvh)）の下に隠れないよう、行を見せるときの余白 */
+@media (max-width: 1023px) {
+  [id^="row-"],
+  [id^="cmp-"],
+  [id^="chg-"],
+  [id^="sales-"] {
+    scroll-margin-top: calc(max(14rem, 36dvh) + 3.5rem);
+  }
+}
+
 /* 選択ボタン（丸い札） */
 @utility chip {
   display: inline-flex;
@@ -289,6 +299,11 @@ input[type="search"].has-custom-clear::-webkit-search-cancel-button {
   padding: 0.3rem 0.8rem;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  /* 指で押す画面では、押しやすい大きさにする */
+  @media (pointer: coarse) {
+    min-height: 2.25rem;
+    font-size: 14px;
+  }
   transition:
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out),

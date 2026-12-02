@@ -97,6 +97,11 @@ const GAP_CATEGORIES = CATEGORIES.filter((c) => c.id !== "ot");
 
 const NO_INSETS: MapInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 /** 地図の外枠（スマホでは角を丸めて浮かせる。PCでは画面いっぱい） */
+/*
+ * スマホでは、画面全体を1枚の縦スクロールにして、地図を上に貼り付ける（高さは画面の約3分の1）。
+ * 一覧はその下を流れる。地図の高さ max(14rem,36dvh) は Tailwind の文字列として
+ * この下の className と globals.css の scroll-margin-top に直接書いてあるので、変えるときは全部そろえる。
+ */
 const MAP_FRAME = "rounded-[1.25rem] border border-white/80 shadow-[var(--shadow-float)] lg:rounded-none lg:border-0 lg:shadow-none";
 
 /**
@@ -142,6 +147,7 @@ export function OfficeMapApp() {
   /** 「さがす」以外のタブで、スマホでは検索窓を畳んでおき、虫めがねを押したときだけ出す */
   const [searchOpen, setSearchOpen] = useState(false);
   const { panelRef, barRef, insets } = useMapInsets();
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   // 事業所をさがす
   const [query, setQuery] = useState("");
@@ -219,6 +225,7 @@ export function OfficeMapApp() {
   // 見方を切り替えたら、範囲の円全体が入るように地図を合わせ直す
   const changeMode = (m: Mode) => {
     setMode(m);
+    rootRef.current?.scrollTo({ top: 0 });
     setSearchOpen(false);
     setFitToken((t) => t + 1);
   };
@@ -426,7 +433,10 @@ export function OfficeMapApp() {
   /** 法人を選ぶ：中身の欄を上に戻して法人の詳細を見せ、（一覧から選んだときは）その法人の事業所が全部入るように地図を合わせる */
   const chooseCorp = useCallback((key: string | null, fit: boolean) => {
     setSelectedCorp(key);
-    document.querySelector('section[aria-label="法人の勢力"]')?.scrollTo({ top: 0, behavior: "smooth" });
+    const sec = document.querySelector<HTMLElement>('section[aria-label="法人の勢力"]');
+    // PCでは欄の中を先頭へ、スマホでは画面ごと動かして（貼り付いた地図の下に）見せる
+    if (window.matchMedia("(min-width: 1024px)").matches) sec?.scrollTo({ top: 0, behavior: "smooth" });
+    else sec?.scrollIntoView({ block: "start", behavior: "smooth" });
     if (!key) {
       setFitToken((t) => t + 1);
       return;
@@ -669,10 +679,10 @@ export function OfficeMapApp() {
   const modeIndex = Math.max(0, MODES.findIndex((m) => m.id === mode));
 
   return (
-    <div className="relative h-full">
+    <div ref={rootRef} className="relative h-full overflow-y-auto overscroll-contain lg:overflow-visible">
       {/* スマホで地図の外に見える背景（PCでは地図が全面に敷かれるので出さない） */}
       <div className="aurora lg:hidden" aria-hidden="true" />
-      <div className="mx-auto flex h-full max-w-[1400px] flex-col gap-2.5 px-4 pt-2.5 lg:max-w-none lg:p-0">
+      <div className="mx-auto flex min-h-full max-w-[1400px] flex-col gap-2.5 px-4 pt-2.5 lg:h-full lg:max-w-none lg:p-0">
         {/* スマホでは箱を作らず中身を縦に並べる（地図を間に挟むため）。PCでは左に浮かぶパネル */}
         <div
           ref={panelRef}
@@ -688,7 +698,7 @@ export function OfficeMapApp() {
                 </svg>
               </span>
               <div className="min-w-0">
-                <p className="hud-label flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-accent">
+                <p className="hud-label hidden items-center gap-1.5 overflow-hidden whitespace-nowrap text-accent lg:flex">
                   <span className="live-dot" aria-hidden="true" />
                   Hanamigawa <span className="text-accent-2">{"//"}</span> Care Map
                 </p>
@@ -795,7 +805,7 @@ export function OfficeMapApp() {
           )}
 
           <section
-            className="thin-scroll order-7 min-h-0 flex-1 overflow-y-auto pb-4 lg:-mx-4 lg:px-4"
+            className="thin-scroll order-7 scroll-mt-[calc(max(14rem,36dvh)+0.5rem)] pb-6 lg:min-h-0 lg:flex-1 lg:scroll-mt-0 lg:overflow-y-auto lg:pb-4 lg:-mx-4 lg:px-4"
             aria-label={modeName(mode)}
           >
             {mode === "gap" && (
@@ -895,7 +905,7 @@ export function OfficeMapApp() {
 
             {mode === "list" && (
               <>
-                <div className="sticky top-0 z-10 -mx-1 mb-1 flex items-baseline justify-between rounded-b-xl bg-paper/75 px-1.5 pb-1.5 pt-0.5 text-xs text-muted backdrop-blur-md lg:bg-[#0a1218]/85">
+                <div className="sticky top-[max(14rem,36dvh)] z-10 -mx-1 mb-1 lg:top-0 flex items-baseline justify-between rounded-b-xl bg-paper px-1.5 pb-1.5 pt-0.5 text-xs text-muted lg:bg-[#0a1218]/85 lg:backdrop-blur-md">
                   <span>
                     <span className="hud-label mr-1.5 text-muted">Results</span>
                     <b className="text-grad text-[22px] font-bold tabular-nums">{visible.length.toLocaleString("ja-JP")}</b> 件
@@ -1061,7 +1071,8 @@ export function OfficeMapApp() {
           )}
         </div>
 
-        <div className="relative order-6 h-[42%] min-h-56 shrink-0 lg:absolute lg:inset-0 lg:z-0 lg:h-auto">
+        <div className="sticky top-0 z-30 order-6 -mx-4 h-[max(14rem,36dvh)] shrink-0 bg-paper px-4 pb-2 pt-1 lg:absolute lg:inset-0 lg:z-0 lg:mx-0 lg:h-auto lg:bg-transparent lg:p-0">
+          <div className="relative h-full">
           {center ? (
             <OfficeMap
               center={center}
@@ -1083,6 +1094,7 @@ export function OfficeMapApp() {
           ) : (
             <div className={`shimmer h-full w-full ${MAP_FRAME}`} />
           )}
+          </div>
         </div>
       </div>
     </div>
