@@ -14,8 +14,11 @@ import { GAP_RADIUS_KM } from "@/config";
 import { shortageStep, type GapCell } from "@/lib/areas";
 import { digitsOnly, formatDistance, type CategoryId, type LatLng } from "@/lib/offices";
 import { MAX_WAYPOINTS, orderStops, routeUrl } from "@/lib/route";
+import { statusOf } from "@/lib/sales";
 import type { Row } from "./OfficeList";
+import { StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
+import { useSales } from "./useSales";
 
 export type SalesItem = { office: Row; cell: GapCell };
 export type SalesSort = "short" | "near";
@@ -64,6 +67,7 @@ export function SalesPanel({
   const [shown, setShown] = useState(SHOW);
   const [returnHome, setReturnHome] = useState(true);
   const [copied, setCopied] = useState(false);
+  const sales = useSales();
 
   const chosen = items.filter((x) => selected.includes(x.office.id) && x.office.lat != null && x.office.lng != null);
   const ordered = orderStops(
@@ -152,6 +156,7 @@ export function SalesPanel({
                   <span className="whitespace-nowrap text-sm tabular-nums">{formatDistance(o.distance)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[34px] text-xs text-muted">
+                  {sales?.records && <StatusBadge status={statusOf(sales.byOffice.get(o.id), sales.today, sales.staleDays)} />}
                   <span className="break-words">{o.address}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pl-[34px]">

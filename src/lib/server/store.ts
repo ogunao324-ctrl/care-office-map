@@ -1,0 +1,177 @@
+/**
+ * 営業の記録の保存先（サーバー側だけで使う）
+ *
+ * Vercel のサーバーは書いたファイルを残せないので、記録は外の保存先に置く。
+ * - 本番：Upstash Redis（Vercel の Storage → Marketplace から足すと、接続先の環境変数が自動で入る）。
+ *   追加の npm パッケージは使わず、REST API を fetch で直接呼ぶ。
+ *   環境変数は KV_REST_API_URL / KV_REST_API_TOKEN（Vercel 経由で足したとき）か
+ *   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN（Upstash で直接作ったとき）のどちらでもよい。
+ * - 手元（Vercel の外）で接続先が無いとき：.data/sales.json に書く（動作確認用。.gitignore 済み）
+ * - Vercel の上で接続先が無いとき：保存できない（StoreNotConfigured）。画面に設定の案内を出す
+ *
+ * 形：記録は1つのハッシュ（sales:records）に「id → JSON」で入れる。
+ * 1件ずつ別の欄なので、2人が同時に別の記録を書いても消し合わない。
+ */
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { SalesRecord } from "@/lib/sales";
+
+const RECORDS_KEY = "sales:records";
+
+export class StoreNotConfigured extends Error {
+  constructor() {
+    super("記録の保存先（Upstash Redis）が設定されていません");
+  }
+}
+
+type Redis = { url: string; token: string };
+
+function redisFromEnv(): Redis | null {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? { url: url.replace(/\/+$/, ""), token } : null;
+}
+
+async function redis(r: Redis, commands: (string | number)[][]): Promise<unknown[]> {
+  const res = await fetch(`${r.url}/pipeline`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${r.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(commands),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`保存先の応答が正しくありません（HTTP ${res.status}）`);
+  const out = (await res.json()) as { result?: unknown; error?: string }[];
+  const err = out.find((x) => x.error);
+  if (err) throw new Error(`保存先でエラー：${err.error}`);
+  return out.map((x) => x.result);
+}
+
+// ---------- 手元用のファイル ----------
+
+const FILE = path.join(process.cwd(), ".data", "sales.json");
+type FileData = { records: Record<string, SalesRecord>; fails: Record<string, { n: number; until: number }> };
+
+async function readFile(): Promise<FileData> {
+  try {
+    return JSON.parse(await fs.readFile(FILE, "utf8")) as FileData;
+  } catch {
+    return { records: {}, fails: {} };
+  }
+}
+
+async function writeFile(d: FileData): Promise<void> {
+  await fs.mkdir(path.dirname(FILE), { recursive: true });
+  await fs.writeFile(FILE, JSON.stringify(d, null, 1));
+}
+
+function backend(): { kind: "redis"; r: Redis } | { kind: "file" } {
+  const r = redisFromEnv();
+  if (r) return { kind: "redis", r };
+  if (process.env.VERCEL) throw new StoreNotConfigured();
+  return { kind: "file" };
+}
+
+// ---------- 記録 ----------
+
+export async function listRecords(): Promise<SalesRecord[]> {
+  const b = backend();
+  if (b.kind === "file") return Object.values((await readFile()).records);
+  const [flat] = (await redis(b.r, [["HGETALL", RECORDS_KEY]])) as [string[] | null];
+  const out: SalesRecord[] = [];
+  for (let i = 1; i < (flat?.length ?? 0); i += 2) {
+    try {
+      out.push(JSON.parse(flat![i]) as SalesRecord);
+    } catch {
+      // 壊れた1件は飛ばす（ほかの記録は出す）
+    }
+  }
+  return out;
+}
+
+export async function getRecord(id: string): Promise<SalesRecord | null> {
+  const b = backend();
+  if (b.kind === "file") return (await readFile()).records[id] ?? null;
+  const [v] = (await redis(b.r, [["HGET", RECORDS_KEY, id]])) as [string | null];
+  return v ? (JSON.parse(v) as SalesRecord) : null;
+}
+
+export async function saveRecords(records: SalesRecord[]): Promise<void> {
+  if (!records.length) return;
+  const b = backend();
+  if (b.kind === "file") {
+    const d = await readFile();
+    for (const r of records) d.records[r.id] = r;
+    await writeFile(d);
+    return;
+  }
+  await redis(b.r, [["HSET", RECORDS_KEY, ...records.flatMap((r) => [r.id, JSON.stringify(r)])]]);
+}
+
+export async function deleteRecord(id: string): Promise<void> {
+  const b = backend();
+  if (b.kind === "file") {
+    const d = await readFile();
+    delete d.records[id];
+    await writeFile(d);
+    return;
+  }
+  await redis(b.r, [["HDEL", RECORDS_KEY, id]]);
+}
+
+// ---------- ログインの失敗回数（総当たり対策） ----------
+
+/** この時間（秒）のうちに MAX_FAILS 回間違えたら、時間が過ぎるまで受け付けない */
+export const FAIL_WINDOW_SEC = 15 * 60;
+export const MAX_FAILS = 10;
+
+const failKey = (who: string) => `login:fail:${who}`;
+
+/** 今の失敗回数。保存先が無いときは数えない（0） */
+export async function failCount(who: string): Promise<number> {
+  try {
+    const b = backend();
+    if (b.kind === "file") {
+      const f = (await readFile()).fails[who];
+      return f && f.until > Date.now() ? f.n : 0;
+    }
+    const [v] = (await redis(b.r, [["GET", failKey(who)]])) as [string | null];
+    return Number(v ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function addFail(who: string): Promise<void> {
+  try {
+    const b = backend();
+    if (b.kind === "file") {
+      const d = await readFile();
+      const f = d.fails[who];
+      d.fails[who] = f && f.until > Date.now() ? { n: f.n + 1, until: f.until } : { n: 1, until: Date.now() + FAIL_WINDOW_SEC * 1000 };
+      await writeFile(d);
+      return;
+    }
+    await redis(b.r, [
+      ["INCR", failKey(who)],
+      ["EXPIRE", failKey(who), FAIL_WINDOW_SEC, "NX"],
+    ]);
+  } catch {
+    // 数えられなくてもログインの判定には影響させない
+  }
+}
+
+export async function clearFails(who: string): Promise<void> {
+  try {
+    const b = backend();
+    if (b.kind === "file") {
+      const d = await readFile();
+      delete d.fails[who];
+      await writeFile(d);
+      return;
+    }
+    await redis(b.r, [["DEL", failKey(who)]]);
+  } catch {
+    // 消せなくても時間で消える
+  }
+}

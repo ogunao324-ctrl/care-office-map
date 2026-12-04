@@ -1,0 +1,128 @@
+"use client";
+
+/**
+ * 営業の記録を読み書きする（/api/sales）。画面のどこからでも使えるよう、Context で配る。
+ *
+ * 全員で共有しているので、ほかの人の書き込みも見えるように
+ * 画面に戻ってきたとき（タブ・アプリの切り替え）と、開いている間は2分おきに読み直す。
+ */
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { OfficeSales, SalesInput, SalesRecord } from "@/lib/sales";
+
+const BY_KEY = "care-office-map:sales-by";
+const REFRESH_MS = 2 * 60_000;
+
+export type SalesApi = {
+  records: SalesRecord[] | null;
+  error: string | null;
+  /** 事業所 id → まとめ（OfficeMapApp が今の事業所データと突き合わせて作る） */
+  byOffice: Map<string, OfficeSales>;
+  today: string;
+  /** 「しばらく連絡なし」とみなす日数 */
+  staleDays: number;
+  add: (inputs: SalesInput[]) => Promise<void>;
+  update: (id: string, input: SalesInput) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  /** この端末で記録する人の名前（覚えておく） */
+  by: string;
+  setBy: (v: string) => void;
+  /** これまでに記録した人の名前（入力の候補） */
+  byNames: string[];
+  reload: () => void;
+};
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    cache: "no-store",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) {
+    // ログインの期限切れ・パスワードの変更。ログイン画面へ
+    window.location.assign(new URL("/login", window.location.href));
+    throw new Error("ログインし直してください");
+  }
+  const j = (await r.json().catch(() => ({}))) as T & { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `通信に失敗しました（${r.status}）`);
+  return j;
+}
+
+export function useSalesStore() {
+  const [records, setRecords] = useState<SalesRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [by, setByState] = useState("");
+  const busy = useRef(false);
+
+  const load = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const j = await call<{ records: SalesRecord[] }>("GET", "/api/sales");
+      setRecords(j.records);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      busy.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const t0 = setTimeout(() => {
+      void load();
+      try {
+        setByState(localStorage.getItem(BY_KEY) ?? "");
+      } catch {
+        // 覚えられない端末では毎回入れてもらう
+      }
+    }, 0);
+    const onVis = () => document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [load]);
+
+  const add = useCallback(async (inputs: SalesInput[]) => {
+    const j = await call<{ records: SalesRecord[] }>("POST", "/api/sales", { records: inputs });
+    setRecords((cur) => [...(cur ?? []), ...j.records]);
+  }, []);
+
+  const update = useCallback(async (id: string, input: SalesInput) => {
+    const j = await call<{ record: SalesRecord }>("PUT", "/api/sales", { ...input, id });
+    setRecords((cur) => (cur ?? []).map((r) => (r.id === id ? j.record : r)));
+  }, []);
+
+  const remove = useCallback(async (id: string) => {
+    await call("DELETE", `/api/sales?id=${encodeURIComponent(id)}`);
+    setRecords((cur) => (cur ?? []).filter((r) => r.id !== id));
+  }, []);
+
+  const setBy = useCallback((v: string) => {
+    setByState(v);
+    try {
+      localStorage.setItem(BY_KEY, v.trim());
+    } catch {
+      // 覚えられなくても記録はできる
+    }
+  }, []);
+
+  const byNames = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const r of records ?? []) if (r.by) count.set(r.by, (count.get(r.by) ?? 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  }, [records]);
+
+  return { records, error, add, update, remove, by, setBy, byNames, reload: load };
+}
+
+export const SalesContext = createContext<SalesApi | null>(null);
+
+export function useSales(): SalesApi | null {
+  return useContext(SalesContext);
+}

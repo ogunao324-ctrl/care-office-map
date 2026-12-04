@@ -8,9 +8,19 @@
 - 詳細から Googleマップ・自社からの道順・電話・ホームページ・公表ページ（従業者の数・決算書類）へ
 - 地図はつむぐと同じ見た目：既定は文字の無い白地図（Esri）に駅・区の名前を控えめに重ねたもの。国土地理院の淡色地図、暗い「夜」の地図（Esri）にも切り替え可（選んだ地図は端末に覚える）
 
-画面上のタブで5つの見方を切り替える。「さがす」以外のタブにも事業所の検索窓があり、選ぶと「さがす」でその事業所の詳細が開く。
+**営業担当で共有する1つのパスワードでログインして使う**（個人ごとのアカウントは無い）。
 
-- **事業所をさがす**：上の一覧・検索。自社の近く（2km）に訪問介護・障害の訪問系が新しく載ったときはお知らせを出す
+画面上のタブで6つの見方を切り替える。「さがす」以外のタブにも事業所の検索窓があり、選ぶと「さがす」でその事業所の詳細が開く。
+
+- **事業所をさがす**：上の一覧・検索。自社の近く（2km）に訪問介護・障害の訪問系が新しく載ったときはお知らせを出す。
+  詳細に「営業の記録」（記録を付ける・直す・消す）
+- **営業**：ケアマネ（居宅介護支援）・相談員（相談支援）への営業の記録を、営業担当の全員で共有する。
+  - 記録：日付・方法（訪問・電話・FAX・メール・紹介を受けた・その他）・会った人・渡した物・メモ・次の予定日・記録した人
+  - 「予定日が来た／60日以上連絡なし（30・60・90日で切り替え）／まだ連絡していない／今月の記録」の数と一覧、全員の記録の流れ
+  - 地図の点は連絡の状態で色分け。点を押すと、その事業所の記録の欄が上に出る
+  - 印を付けた所を自社から近い順の道順（Googleマップ）で開く・一覧をコピー・まとめて記録（空き状況の FAX を一斉に送ったときなど）
+  - 記録を CSV（Excel）で書き出す
+  - 記録は事業所番号で事業所に結び付けるので、事業所データを取り直してもずれない
 - **需要と競合**：500m 四方のマスごとに、半径2kmの人口（75歳以上・65歳以上・総人口）と、選んだ種類の事業所の数を数え、
   1,000人あたりの事業所数を 10km 圏の平均と比べて色分けする。足りない町をランキングで出す。
   **営業先のおすすめ**：訪問介護・訪問看護が足りない場所にある居宅介護支援（障害の訪問系なら相談支援）を、
@@ -40,12 +50,32 @@
 | `src/components/CorpPanel.tsx` / `src/lib/corps.ts` | 法人の勢力（法人ごとのまとめ・種類の判定） |
 | `src/components/ComparePanel.tsx` / `src/lib/details.ts` | 体制比較（公表ページの読み取り・比べ方） |
 | `src/components/SalesPanel.tsx` / `src/lib/route.ts` | 営業先のおすすめ・道順 |
+| `src/components/SalesBoard.tsx` / `SalesLog.tsx` / `useSales.ts` | 「営業」タブ・記録の入力欄・記録の読み書き |
+| `src/lib/sales.ts` | 営業の記録の形・確かめ・事業所との結び付け・状態・CSV |
+| `src/app/api/sales/route.ts` / `src/lib/server/store.ts` | 記録の API と保存先（Upstash Redis。手元では `.data/sales.json`） |
+| `src/proxy.ts` / `src/lib/auth.ts` / `src/app/login/` / `src/app/api/login`・`logout` | ログイン（共通パスワード） |
 | `src/lib/mesh.ts` | 地域メッシュ番号 ⇔ 緯度経度 |
 | `scripts/update-population.ts` | 国勢調査の人口 → `public/data/areas.json`（ファイルが無いときだけ作る） |
 | `scripts/update-history.ts` | 過去の公表データ → `data/history/`（時点ごと）と `public/data/history.json` |
 | `scripts/update-details.ts` | 公表ページ（事業所の詳細）→ `data/details/`（1件1ファイル）と `public/data/details.json` |
 | `.github/workflows/update-data.yml` | データの自動更新（GitHub Actions） |
 | `.github/workflows/update-details.yml` | 公表ページの詳細の取得（年2回、GitHub Actions） |
+
+## ログインと営業の記録の設定（Vercel）
+
+最初に1回だけ、Vercel のこのプロジェクトで次を行う。
+
+1. **記録の保存先を作る**：Storage → Create Database（または Marketplace）→ **Upstash（Redis）** を選び、無料プランで作ってこのプロジェクトにつなぐ。
+   `KV_REST_API_URL` と `KV_REST_API_TOKEN` が環境変数に自動で入る（`UPSTASH_REDIS_REST_URL`／`UPSTASH_REDIS_REST_TOKEN` でもよい）。
+   リージョンは東京（ap-northeast-1）を選ぶと速い
+2. **パスワードを決める**：Settings → Environment Variables に `APP_PASSWORD`（営業担当で共有する合言葉）を入れる。
+   あわせて `AUTH_SECRET`（長いでたらめな文字列。無くても動く）も入れておくとよい
+3. Deployments から **Redeploy**（環境変数は次のデプロイから効く）
+
+- パスワードが未設定のまま Vercel に出すと、誰も入れない（設定の案内だけが出る）
+- ログインは端末ごとに30日続く。**辞めた人が出たら `APP_PASSWORD` を変えて Redeploy すると全員ログアウトされる**
+- パスワードを10回間違えると、その接続元からは15分受け付けない
+- 記録はケアマネ・相談員の名前やメモ（個人情報）を含む。利用者の氏名は書かない運用にする（画面にも注意書きあり）
 
 ## データの更新
 
@@ -70,6 +100,9 @@ npm run data -- --file 訪問介護.csv   # 手元のファイル（CSV / ZIP）
 npm run data -- --rebuild            # data/rows/ から offices.json だけ作り直す
 npm run dev                          # http://localhost:3000
 ```
+
+手元では `APP_PASSWORD` が無ければログインなしで開き、営業の記録は `.data/sales.json` に書く（コミットしない）。
+ログインも試すときは `.env.local.example` を `.env.local` に写してパスワードを入れる。
 
 ## 確認
 

@@ -3,8 +3,9 @@
 /**
  * 画面全体
  *
- * 5つの見方を上のタブで切り替える（「さがす」以外のタブにも事業所の検索窓がある。選ぶと「さがす」で詳細を開く）。地図は共通で、見方ごとに描くものが変わる。
- *  - 事業所をさがす：検索・絞り込み → 地図 → 自社から近い順の一覧
+ * 6つの見方を上のタブで切り替える（「さがす」以外のタブにも事業所の検索窓がある。選ぶと「さがす」で詳細を開く）。地図は共通で、見方ごとに描くものが変わる。
+ *  - 事業所をさがす：検索・絞り込み → 地図 → 自社から近い順の一覧（詳細に「営業の記録」）
+ *  - 営業　　　　　：ケアマネ・相談員への営業の記録を全員で共有。予定・しばらく連絡なし・まだの一覧、地図は連絡の状態で色分け
  *  - 需要と競合　　：500m 四方のマスを「事業所の足りなさ」か「人数」で色分けし、足りない町を並べる
  *  - 競合の動き　　：期間内に新しく載った／載らなくなった事業所と、数の推移
  *  - 法人の勢力　　：事業所を法人ごとにまとめ、事業所の多い法人・法人の種類・大手の強さを出す
@@ -20,6 +21,7 @@
  *  - areas.json   … 国勢調査の人口（scripts/update-population.ts）。「需要と競合」を開いたときに読む
  *  - history.json … 過去の公表データ（scripts/update-history.ts）。お知らせに使うので最初に裏で読む
  *  - details.json … 公表ページの詳細（scripts/update-details.ts）。詳細欄・体制比較・営業先で使うので裏で読む
+ * 営業の記録だけはサーバー（/api/sales、保存先は Upstash Redis）から読み書きする（useSales.ts）。
  */
 
 import dynamic from "next/dynamic";
@@ -53,6 +55,7 @@ import {
   type MetricId,
 } from "@/lib/details";
 import { searchKey } from "@/lib/search-text";
+import { officeNos, STATUS_INFO, statusOf, summarize, todayIso } from "@/lib/sales";
 import { GapPanel, type ColorMode } from "./GapPanel";
 import type { CellOverlay, MapInsets, MapPoint } from "./OfficeMap";
 import { AboutData, OfficeRow, type RankFor, type Row } from "./OfficeList";
@@ -60,6 +63,9 @@ import { ComparePanel, type CompareItem } from "./ComparePanel";
 import { CorpPanel } from "./CorpPanel";
 import { SearchJump } from "./SearchJump";
 import { SalesPanel, sortSales, type SalesItem, type SalesSort } from "./SalesPanel";
+import { SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
+import { SalesLog } from "./SalesLog";
+import { SalesContext, useSalesStore, type SalesApi } from "./useSales";
 import { TrendPanel } from "./TrendPanel";
 import { lighten, Note, PickChips } from "./ui";
 
@@ -72,10 +78,11 @@ const PAGE = 150;
 const RADIUS_KEY = "care-office-map:radius";
 const ALL_ON: Record<CategoryId, boolean> = categoryRecord(true);
 
-type Mode = "list" | "gap" | "trend" | "corp" | "compete";
+type Mode = "list" | "sales" | "gap" | "trend" | "corp" | "compete";
 /** 「|」はスマホで2行に折れるときの区切り */
 const MODES: { id: Mode; label: string }[] = [
   { id: "list", label: "さがす" },
+  { id: "sales", label: "営業" },
   { id: "gap", label: "需要と|競合" },
   { id: "trend", label: "競合の|動き" },
   { id: "corp", label: "法人の|勢力" },
@@ -194,6 +201,16 @@ export function OfficeMapApp() {
   const [salesSel, setSalesSel] = useState<string[]>([]);
   const [salesHi, setSalesHi] = useState<string | null>(null);
 
+  // 営業（記録は全員で共有）
+  const salesStore = useSalesStore();
+  const [salesView, setSalesView] = useState<SalesView>("plan");
+  const [salesTarget, setSalesTarget] = useState<SalesTargetCat>("both");
+  const [staleDays, setStaleDays] = useState(60);
+  const [boardSel, setBoardSel] = useState<string[]>([]);
+  const [boardHi, setBoardHi] = useState<string | null>(null);
+  /** 地図の点を押して選んだ事業所（「営業」の上に記録の欄を出す） */
+  const [boardPick, setBoardPick] = useState<string | null>(null);
+
   useEffect(() => {
     let alive = true;
     getJson<OfficeData>("/data/offices.json")
@@ -253,6 +270,21 @@ export function OfficeMapApp() {
       key: `${searchKey([o.name, o.kana, o.corp, o.address].filter(Boolean).join(" "))} ${digitsOnly(o.tel)} ${digitsOnly(o.fax)}`,
     }));
   }, [data]);
+
+  // ---------- 営業 ----------
+  const today = todayIso(now);
+  const salesByOffice = useMemo(
+    () => summarize(salesStore.records ?? [], data?.offices ?? []).byOffice,
+    [salesStore.records, data],
+  );
+  const salesApi: SalesApi = useMemo(
+    () => ({ ...salesStore, byOffice: salesByOffice, today, staleDays }),
+    [salesStore, salesByOffice, today, staleDays],
+  );
+  const boardOffices = useMemo(
+    () => (mode === "sales" ? salesOffices(rows, (id) => salesByOffice.has(id), salesTarget, radius) : []),
+    [mode, rows, salesByOffice, salesTarget, radius],
+  );
 
   const { visible, counts } = useMemo(() => {
     const q = searchKey(query.trim()).replace(/\s/g, "");
@@ -529,6 +561,18 @@ export function OfficeMapApp() {
       }
       return pts;
     }
+    if (mode === "sales") {
+      // 連絡の状態で色分け。印を付けた所は濃い縁
+      return boardOffices
+        .filter((o) => o.lat != null && o.lng != null)
+        .map((o) => ({
+          id: o.id,
+          lat: o.lat as number,
+          lng: o.lng as number,
+          color: STATUS_INFO[statusOf(salesByOffice.get(o.id), today, staleDays)].color,
+          style: boardSel.includes(o.id) ? ("new" as const) : ("normal" as const),
+        }));
+    }
     if (mode === "compete") {
       // 利用者の多い事業所ほど大きな点。数字の無い・古いものは薄い灰色
       const color = categoryColor(compCat);
@@ -580,12 +624,19 @@ export function OfficeMapApp() {
         // 絞り込みで表示中の種類のうち、いちばん先のものの色で塗る
         color: categoryColor(o.categories.find((c) => cats[c]) ?? o.categories[0]),
       }));
-  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale]);
+  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale, boardOffices, salesByOffice, today, staleDays, boardSel]);
 
   const onMapSelect = useCallback(
     (id: string, spot: number) => {
       if (mode === "list") select(id, spot, true);
-      else if (mode === "corp") {
+      else if (mode === "sales") {
+        // 点を押したら、その事業所の記録の欄を上に出す
+        setBoardHi(id);
+        setBoardPick(id);
+        const sec = document.querySelector<HTMLElement>('section[aria-label="営業"]')?.parentElement;
+        if (window.matchMedia("(min-width: 1024px)").matches) sec?.scrollTo({ top: 0, behavior: "smooth" });
+        else sec?.scrollIntoView({ block: "start", behavior: "smooth" });
+      } else if (mode === "corp") {
         // 点を押したら、その事業所の法人を選ぶ
         const o = data?.offices.find((x) => x.id === id);
         const k = o ? corpKeyOf(o) : null;
@@ -623,6 +674,8 @@ export function OfficeMapApp() {
   const subline =
     mode === "list"
       ? `自社から${radius}km以内${data ? `・${visible.length.toLocaleString("ja-JP")}件` : ""}`
+      : mode === "sales"
+        ? "ケアマネ・相談員への営業（全員の記録を共有）"
       : mode === "gap"
         ? `${gapCatName}の足りなさ（${DEMAND_LABEL[base]}の人数に対して）`
         : mode === "trend"
@@ -679,6 +732,7 @@ export function OfficeMapApp() {
   const modeIndex = Math.max(0, MODES.findIndex((m) => m.id === mode));
 
   return (
+    <SalesContext.Provider value={salesApi}>
     <div ref={rootRef} className="relative h-full overflow-y-auto overscroll-contain lg:overflow-visible">
       {/* スマホで地図の外に見える背景（PCでは地図が全面に敷かれるので出さない） */}
       <div className="aurora lg:hidden" aria-hidden="true" />
@@ -729,7 +783,7 @@ export function OfficeMapApp() {
           </header>
 
           <nav
-            className="glass relative order-2 grid grid-cols-5 rounded-[0.9rem] p-[3px] text-[13px] font-bold leading-tight shadow-[var(--shadow-card)]"
+            className="glass relative order-2 grid grid-cols-6 rounded-[0.9rem] p-[3px] text-[13px] font-bold leading-tight shadow-[var(--shadow-card)]"
             aria-label="見方"
           >
             <span className="tab-pill" aria-hidden="true" style={{ "--tab": modeIndex, "--tabs": MODES.length } as React.CSSProperties} />
@@ -742,7 +796,7 @@ export function OfficeMapApp() {
                 className={`relative z-10 break-keep rounded-[0.65rem] px-1 py-1.5 transition-colors duration-300 ${mode === m.id ? "text-on-grad" : "text-ink/70 hover:text-accent"}`}
               >
                 {/* どのタブも同じ高さの2行に揃える */}
-                <span className="flex min-h-[2.5em] flex-col items-center justify-center lg:min-h-0 lg:flex-row">
+                <span className="flex min-h-[2.5em] flex-col items-center justify-center">
                   {m.label.split("|").map((part) => (
                     <span key={part}>{part}</span>
                   ))}
@@ -849,6 +903,37 @@ export function OfficeMapApp() {
                   ) : null
                 }
               />
+            )}
+
+            {mode === "sales" && center && (
+              <>
+                {boardPick && rows.find((o) => o.id === boardPick) && (
+                  <PickedOffice
+                    office={rows.find((o) => o.id === boardPick)!}
+                    onClose={() => setBoardPick(null)}
+                    onOpenOffice={openOffice}
+                  />
+                )}
+                <SalesBoard
+                  rows={rows}
+                  target={salesTarget}
+                  radiusKm={radius}
+                  center={center}
+                  view={salesView}
+                  onView={setSalesView}
+                  selected={boardSel}
+                  onToggle={(id) => setBoardSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))}
+                  onClear={() => setBoardSel([])}
+                  highlightId={boardHi}
+                  onFocus={(id) => {
+                    setBoardHi(id);
+                    const o = data?.offices.find((x) => x.id === id);
+                    if (o?.lat != null && o.lng != null) setFocus({ lat: o.lat, lng: o.lng, token: Date.now() });
+                  }}
+                  onOpenOffice={openOffice}
+                  onStaleDays={setStaleDays}
+                />
+              </>
             )}
 
             {mode === "compete" && (
@@ -1025,6 +1110,12 @@ export function OfficeMapApp() {
               {radiusChips}
             </>
           )}
+          {mode === "sales" && (
+            <>
+              <PickChips label="営業先" options={SALES_TARGETS} value={salesTarget} onChange={setSalesTarget} />
+              {radiusChips}
+            </>
+          )}
           {mode === "trend" && (
             <>
               {categoryChips(false)}
@@ -1079,7 +1170,17 @@ export function OfficeMapApp() {
               radiusKm={radius}
               points={points}
               selectedId={
-                mode === "trend" ? selectedChange : mode === "list" ? selectedId : mode === "compete" ? selectedComp : mode === "gap" ? salesHi : null
+                mode === "trend"
+                  ? selectedChange
+                  : mode === "list"
+                    ? selectedId
+                    : mode === "compete"
+                      ? selectedComp
+                      : mode === "gap"
+                        ? salesHi
+                        : mode === "sales"
+                          ? boardHi
+                          : null
               }
               onSelect={onMapSelect}
               cells={cellOverlay}
@@ -1097,6 +1198,31 @@ export function OfficeMapApp() {
           </div>
         </div>
       </div>
+    </div>
+    </SalesContext.Provider>
+  );
+}
+
+/** 「営業」で地図の点を押したときに上に出す、その事業所の記録の欄 */
+function PickedOffice({ office: o, onClose, onOpenOffice }: { office: Row; onClose: () => void; onOpenOffice: (id: string) => void }) {
+  return (
+    <div className="card card-on mb-2 grid gap-2 p-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-[15px] font-bold leading-snug">{o.name}</p>
+          <p className="break-words text-xs text-muted">
+            {o.address}
+            {o.tel ? `・TEL ${o.tel}` : ""}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="閉じる" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/8 text-muted hover:bg-ink/15">
+          ×
+        </button>
+      </div>
+      <SalesLog key={o.id} officeId={o.id} target={{ name: o.name, nos: officeNos(o) }} />
+      <button type="button" onClick={() => onOpenOffice(o.id)} className="text-left text-xs text-accent underline underline-offset-2">
+        「さがす」で詳細を開く
+      </button>
     </div>
   );
 }

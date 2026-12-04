@@ -20,4 +20,9 @@
 - 検索・絞り込みの当たり判定は `src/lib/search-text.ts` の `searchKey` を通す。
   つむぐの `src/lib/domain/search-text.ts` の写しなので、変えるときは両方揃える。
 - 地図タイルなど外部ホストを足したら、`next.config.ts` の CSP にも足す。
+- **アプリ全体がログイン必須**（営業担当で共有する1つのパスワード `APP_PASSWORD`。個人ごとのアカウントは作らない。
+  2026-12-04、ユーザーの指示）。新しいページ・API・`public/` のファイルも `src/proxy.ts` で守られる前提で作り、API の中でも `isLoggedIn` で確かめる。
+  Supabase は使わない（ユーザーの指示）。
+- 営業の記録は Upstash Redis（`src/lib/server/store.ts`）に置き、全員で共有する。ケアマネ・相談員の名前などの個人情報なので、
+  リポジトリ・ログ・チャットに中身を出さない。記録と事業所は事業所番号で結び付ける（`offices.json` の `o0` などの id は取り直しで変わるので使わない）。
 - 出すのは `npm test`・型チェック・ビルドが通ったものだけ。

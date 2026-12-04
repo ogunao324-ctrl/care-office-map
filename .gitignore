@@ -49,3 +49,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# 営業の記録を手元で試すときの保存先（src/lib/server/store.ts）。中身は個人情報なのでコミットしない
+/.data/
+!.env.local.example

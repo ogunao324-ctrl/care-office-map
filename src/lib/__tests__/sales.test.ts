@@ -1,0 +1,172 @@
+/**
+ * 営業の記録（確かめ・事業所との結び付け・まとめ・CSV）と、ログインの印のテスト
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkPassword, createSession, safeNext, verifySession } from "../auth";
+import {
+  addDays,
+  daysBetween,
+  fmtDay,
+  indexOffices,
+  isDate,
+  matchOffice,
+  sanitizeInput,
+  statusOf,
+  summarize,
+  toCsv,
+  todayIso,
+  type SalesRecord,
+} from "../sales";
+
+const rec = (over: Partial<SalesRecord>): SalesRecord => ({
+  id: over.id ?? Math.random().toString(36).slice(2),
+  nos: ["1270100001"],
+  officeName: "ケアプランA",
+  date: "2026-11-20",
+  kind: "visit",
+  createdAt: "2026-11-20T01:00:00.000Z",
+  updatedAt: "2026-11-20T01:00:00.000Z",
+  ...over,
+});
+
+test("日付の確かめと計算", () => {
+  assert.equal(isDate("2026-02-28"), true);
+  assert.equal(isDate("2026-02-30"), false);
+  assert.equal(isDate("2026-2-3"), false);
+  assert.equal(addDays("2026-12-25", 14), "2027-01-08");
+  assert.equal(daysBetween("2026-11-20", "2026-12-04"), 14);
+  assert.equal(fmtDay("2026-12-04", "2026-12-04"), "12/4（金）");
+  assert.equal(fmtDay("2025-12-04", "2026-12-04"), "2025/12/4（木）");
+  // 日本時間で日付が変わる（UTC の 15時 = 日本の 0時）
+  assert.equal(todayIso(new Date("2026-12-04T14:59:00Z")), "2026-12-04");
+  assert.equal(todayIso(new Date("2026-12-04T15:00:00Z")), "2026-12-05");
+});
+
+test("受け取った値の確かめ", () => {
+  const ok = sanitizeInput({
+    nos: ["127-010-0001", "1270100001", "x"],
+    officeName: "  ケアプランA ",
+    date: "2026-12-04",
+    kind: "visit",
+    person: "山田\u0007さん",
+    note: "",
+    next: "",
+    by: "小川",
+    extra: "捨てる",
+  });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.value, { nos: ["1270100001"], officeName: "ケアプランA", date: "2026-12-04", kind: "visit", person: "山田さん", by: "小川" });
+
+  const bad = (b: object) => {
+    const r = sanitizeInput({ nos: ["1270100001"], officeName: "A", date: "2026-12-04", kind: "tel", ...b });
+    return r.ok ? null : r.error;
+  };
+  assert.equal(bad({}), null);
+  assert.match(bad({ nos: [] }) ?? "", /事業所番号/);
+  assert.match(bad({ date: "2026/12/04" }) ?? "", /日付/);
+  assert.match(bad({ kind: "drop table" }) ?? "", /方法/);
+  assert.match(bad({ next: "来週" }) ?? "", /予定日/);
+  const long = sanitizeInput({ nos: ["1270100001"], officeName: "A", date: "2026-12-04", kind: "tel", note: "あ".repeat(3000) });
+  assert.ok(long.ok && long.value.note?.length === 2000);
+  assert.equal(sanitizeInput(null).ok, false);
+});
+
+test("記録 → 事業所（同じ番号が別々の事業所に付いているとき）", () => {
+  const offices = [
+    { id: "o1", name: "虹色介護ステーション", numbers: ["1270302001"] }, // 訪問介護
+    { id: "o2", name: "虹色介護ステーション", numbers: ["1270302001"] }, // 居宅介護支援（別の場所に載っている）
+    { id: "o3", name: "なのはな幕張", numbers: ["1270200874", "1210100556"] },
+    { id: "o4", name: "なのはな幕張", numbers: ["1210100556"] },
+    { id: "o5", name: "ケアプランB", numbers: ["1270100002"] },
+  ];
+  const idx = indexOffices(offices);
+  assert.equal(matchOffice({ nos: ["1270100002"], officeName: "ケアプランB" }, idx)?.id, "o5");
+  assert.equal(matchOffice({ nos: ["1270200874", "1210100556"], officeName: "なのはな幕張" }, idx)?.id, "o3");
+  assert.equal(matchOffice({ nos: ["1210100556"], officeName: "なのはな幕張" }, idx)?.id, "o4");
+  // 番号の組が同じなら先のもの（データの順は取り直しても介護→障害の順で変わらない）
+  assert.equal(matchOffice({ nos: ["1270302001"], officeName: "虹色介護ステーション" }, idx)?.id, "o1");
+  // 名前が変わっても番号で引ける
+  assert.equal(matchOffice({ nos: ["1270100002"], officeName: "旧名" }, idx)?.id, "o5");
+  assert.equal(matchOffice({ nos: ["9999999999"], officeName: "ケアプランB" }, idx), null);
+});
+
+test("事業所ごとのまとめと状態", () => {
+  const offices = [
+    { id: "a", name: "ケアプランA", numbers: ["1270100001"] },
+    { id: "b", name: "ケアプランB", numbers: ["1270100002"] },
+  ];
+  const records = [
+    rec({ id: "1", date: "2026-10-01", kind: "visit", next: "2026-11-01" }),
+    rec({ id: "2", date: "2026-11-20", kind: "tel", next: "2026-12-10", createdAt: "2026-11-20T02:00:00.000Z" }),
+    rec({ id: "3", date: "2026-11-20", kind: "referral", createdAt: "2026-11-20T01:00:00.000Z" }),
+    rec({ id: "4", nos: ["1270100002"], officeName: "ケアプランB", date: "2026-08-01" }),
+    rec({ id: "5", nos: ["5555555555"], officeName: "閉じた事業所" }),
+  ];
+  const { byOffice, orphans } = summarize(records, offices);
+  const a = byOffice.get("a")!;
+  assert.deepEqual(
+    a.records.map((r) => r.id),
+    ["2", "3", "1"],
+  );
+  assert.equal(a.lastContact, "2026-11-20");
+  assert.equal(a.lastKind, "tel");
+  assert.equal(a.lastVisit, "2026-10-01");
+  assert.equal(a.next, "2026-12-10");
+  assert.equal(a.referrals, 1);
+  assert.deepEqual(
+    orphans.map((r) => r.id),
+    ["5"],
+  );
+
+  const today = "2026-12-04";
+  assert.equal(statusOf(a, today, 60), "recent");
+  assert.equal(statusOf(a, "2026-12-10", 60), "due");
+  assert.equal(statusOf(byOffice.get("b"), today, 60), "stale");
+  assert.equal(statusOf(byOffice.get("b"), today, 180), "recent");
+  assert.equal(statusOf(undefined, today, 60), "never");
+});
+
+test("CSV（Excel の数式にならない・区切りを含む値）", () => {
+  const csv = toCsv([rec({ note: '=HYPERLINK("x")', person: "山田, 太郎", createdAt: "2026-12-04T06:30:00.000Z" })], () => ({ tel: "043-000-0000" }));
+  const [head, line] = csv.split("\r\n");
+  assert.ok(head.startsWith("日付,方法,事業所名"));
+  assert.ok(line.includes('"山田, 太郎"'));
+  assert.ok(line.includes(`"'=HYPERLINK(""x"")"`));
+  assert.ok(line.includes(",043-000-0000,"));
+  assert.ok(line.endsWith("2026-12-04 15:30"));
+});
+
+test("ログインの印", async () => {
+  const cfg = { password: "correct horse" };
+  assert.equal(await checkPassword("correct horse", cfg), true);
+  assert.equal(await checkPassword("correct hors", cfg), false);
+  assert.equal(await checkPassword("", cfg), false);
+
+  const now = Date.UTC(2026, 11, 4);
+  const t = await createSession(cfg, now);
+  assert.equal(await verifySession(t, cfg, now + 1000), true);
+  // 30日を過ぎたら無効
+  assert.equal(await verifySession(t, cfg, now + 31 * 86400_000), false);
+  // パスワードを変えたら全員ログアウト
+  assert.equal(await verifySession(t, { password: "new one" }, now), false);
+  // 鍵（AUTH_SECRET）が違えば無効
+  assert.equal(await verifySession(t, { password: "correct horse", secret: "s" }, now), false);
+  const ts = await createSession({ password: "correct horse", secret: "s" }, now);
+  assert.equal(await verifySession(ts, { password: "correct horse", secret: "s" }, now), true);
+  // 期限を書き換えたら署名が合わない
+  const [v, exp, sig] = t.split(".");
+  assert.equal(await verifySession(`${v}.${Number(exp) + 999999}.${sig}`, cfg, now), false);
+  assert.equal(await verifySession("v1.1.abc", cfg, now), false);
+  assert.equal(await verifySession(undefined, cfg, now), false);
+});
+
+test("ログイン後の戻り先は、このサイトの中だけ", () => {
+  assert.equal(safeNext("/"), "/");
+  assert.equal(safeNext("/?x=1"), "/?x=1");
+  assert.equal(safeNext("//evil.example"), "/");
+  assert.equal(safeNext("/\\evil.example"), "/");
+  assert.equal(safeNext("https://evil.example"), "/");
+  assert.equal(safeNext("/login"), "/");
+  assert.equal(safeNext(null), "/");
+});

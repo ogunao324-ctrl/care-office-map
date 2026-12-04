@@ -7,8 +7,11 @@
 import { useState } from "react";
 import { compareCatOf, detailOf, type DetailsData, type KaigoCode } from "@/lib/details";
 import { categoryColor, digitsOnly, formatDistance, kaigoPageUrl, WAM_SEARCH_URL, type Office, type OfficeData } from "@/lib/offices";
+import { officeNos, statusOf } from "@/lib/sales";
 import { DetailFacts } from "./DetailFacts";
+import { SalesLine, SalesLog, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, ServiceChip } from "./ui";
+import { useSales } from "./useSales";
 
 /** 範囲内での順位（「さがす」の詳細に出す）。体制比較と同じ数え方 */
 export type RankFor = (officeId: string, code: KaigoCode) => { scope: string; items: { label: string; rank: number; of: number }[] } | null;
@@ -41,6 +44,8 @@ export function OfficeRow({
     o.categories.some((c) => c === "cm" || c === "hh" || c === "vn") && o.categories.some((c) => c === "dv" || c === "cs");
   // 左端の帯：その事業所のサービスの色を上から順に（地図の点の色と同じ）
   const colors = [...new Set(o.categories)].map(categoryColor);
+  const sales = useSales();
+  const s = sales?.byOffice.get(o.id);
   const stripe = colors.length > 1 ? `linear-gradient(to bottom, ${colors.join(", ")})` : (colors[0] ?? "#7a837f");
   return (
     <li id={`row-${o.id}`} className={`card card-hover rise relative overflow-hidden ${open ? "card-on" : ""}`}>
@@ -59,6 +64,12 @@ export function OfficeRow({
           {o.corp && <span>{o.corp}</span>}
         </span>
         <span className="col-span-2 break-words text-xs text-muted">{o.address}</span>
+        {s && sales && (
+          <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+            <StatusBadge status={statusOf(s, sales.today, sales.staleDays)} />
+            <SalesLine s={s} today={sales.today} />
+          </span>
+        )}
       </button>
       {open && <OfficeDetail office={o} sameSpot={sameSpot} center={center} forms={forms} details={details} rankFor={rankFor} now={now} />}
     </li>
@@ -143,6 +154,7 @@ function OfficeDetail({
           <button type="button" disabled className={`${act} cursor-not-allowed opacity-45`}>ホームページなし</button>
         )}
       </div>
+      {!o.self && <SalesLog officeId={o.id} target={{ name: o.name, nos: officeNos(o) }} />}
       {(["110", "130"] as KaigoCode[]).map((code) => {
         const hit = detailOf(o, code, details?.details);
         if (!hit) return null;
