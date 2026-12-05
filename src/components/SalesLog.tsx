@@ -24,6 +24,7 @@ import {
   type SalesRecord,
   type SalesStatus,
 } from "@/lib/sales";
+import { VisitPdfLinks } from "./ReportButtons";
 import { ACT, ACT_MAIN } from "./ui";
 import { useSales } from "./useSales";
 
@@ -306,13 +307,16 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
         </div>
       )}
       {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
-      <div className="flex gap-3 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
         <button type="button" onClick={() => sales?.openRecord({ targets: [{ name: r.officeName, nos: r.nos }], initial: r, people })} className="underline underline-offset-2">
           直す
         </button>
         <button type="button" onClick={del} disabled={busy} className="underline underline-offset-2">
           消す
         </button>
+        <span className="ml-auto">
+          <VisitPdfLinks r={r} />
+        </span>
       </div>
     </li>
   );

@@ -42,6 +42,18 @@ const catName = (o: ReportOffice | null): string | undefined => {
   return CATEGORIES.find((c) => c.id === id)?.name;
 };
 
+const toRow = (r: SalesRecord, category?: string): ReportRow => ({
+  date: r.date,
+  time: r.time,
+  officeName: r.officeName,
+  category,
+  person: r.person,
+  handed: splitList(r.handed),
+  absent: !!r.absent,
+  note: r.note,
+  by: r.by,
+});
+
 /** 古い順（報告書は日付の順に読む） */
 function oldestFirst(a: SalesRecord, b: SalesRecord): number {
   if (a.date !== b.date) return a.date.localeCompare(b.date);
@@ -60,17 +72,7 @@ export function buildReport(
   const rows: ReportRow[] = list.map((r) => {
     const category = catName(matchOffice(r, index));
     cats.set(category ?? "その他", (cats.get(category ?? "その他") ?? 0) + 1);
-    return {
-      date: r.date,
-      time: r.time,
-      officeName: r.officeName,
-      category,
-      person: r.person,
-      handed: splitList(r.handed),
-      absent: !!r.absent,
-      note: r.note,
-      by: r.by,
-    };
+    return toRow(r, category);
   });
   return {
     month: opts.month,
@@ -88,4 +90,53 @@ export function reportFileName(month: string, by?: string): string {
   const [y, m] = month.split("-").map(Number);
   const safe = (by ?? "").replace(/[\\/:*?"<>|\s]/g, "");
   return `営業活動報告書_${y}年${m}月${safe ? `_${safe}` : ""}.pdf`;
+}
+
+// ---------- 1回分の報告書（営業訪問報告書） ----------
+
+export type VisitReportData = {
+  company: string;
+  created: string;
+  row: ReportRow;
+  office?: { address?: string; tel?: string; corp?: string };
+  /** この事業所へ何回目の訪問か（この記録を含めて、日付の順で数える） */
+  visitNo: number;
+  /** この記録より前の、同じ事業所の記録（新しい順・最大5件） */
+  history: ReportRow[];
+};
+
+type VisitOffice = ReportOffice & { address?: string; tel?: string; corp?: string };
+
+/** 記録1件の報告書の中身。記録が無ければ null */
+export function buildVisitReport(
+  records: SalesRecord[],
+  offices: VisitOffice[],
+  opts: { id: string; company: string; today: string },
+): VisitReportData | null {
+  const rec = records.find((r) => r.id === opts.id);
+  if (!rec) return null;
+  const o = matchOffice(rec, indexOffices(offices));
+  const category = catName(o);
+  // 同じ事業所の記録（事業所番号が1つでも重なるもの）を古い順に
+  const mine = new Set(rec.nos);
+  const same = records.filter((r) => r.nos.some((n) => mine.has(n))).sort(oldestFirst);
+  const at = same.findIndex((r) => r.id === rec.id);
+  return {
+    company: opts.company,
+    created: opts.today,
+    row: toRow(rec, category),
+    office: o ? { address: o.address || undefined, tel: o.tel || undefined, corp: o.corp || undefined } : undefined,
+    visitNo: at + 1,
+    history: same
+      .slice(0, at)
+      .reverse()
+      .slice(0, 5)
+      .map((r) => toRow(r, category)),
+  };
+}
+
+/** 1回分の報告書のファイル名（例：営業訪問報告書_2026-12-05_ハートフル幕張.pdf） */
+export function visitFileName(date: string, officeName: string): string {
+  const safe = officeName.replace(/[\\/:*?"<>|\s]/g, "").slice(0, 30);
+  return `営業訪問報告書_${date}${safe ? `_${safe}` : ""}.pdf`;
 }

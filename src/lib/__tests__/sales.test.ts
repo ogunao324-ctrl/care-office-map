@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkPassword, createSession, safeNext, verifySession } from "../auth";
 import { redisFromEnv } from "../server/store";
-import { buildReport, reportFileName } from "../report";
+import { buildReport, buildVisitReport, reportFileName, visitFileName } from "../report";
 import {
   addDays,
   daysBetween,
@@ -266,4 +266,24 @@ test("報告書の中身", () => {
   assert.equal(mine.rows.length, 2);
   assert.equal(reportFileName("2026-12", "小川 太郎"), "営業活動報告書_2026年12月_小川太郎.pdf");
   assert.equal(reportFileName("2026-03"), "営業活動報告書_2026年3月.pdf");
+});
+
+test("1回分の報告書の中身", () => {
+  const offices = [{ id: "a", name: "ケアプランA", numbers: ["1270100001"], categories: ["cm" as const], address: "千葉市花見川区1-1", tel: "043-000-0000" }];
+  const records = [
+    rec({ id: "1", date: "2026-10-01", absent: true }),
+    rec({ id: "2", date: "2026-11-01", handed: "名刺、パンフレット" }),
+    rec({ id: "3", date: "2026-12-05", time: "10:00", handed: "名刺、手土産", by: "小川" }),
+    rec({ id: "4", date: "2026-12-20" }),
+    rec({ id: "5", date: "2026-11-15", nos: ["1270100002"], officeName: "別の所" }),
+  ];
+  const v = buildVisitReport(records, offices, { id: "3", company: "テスト", today: "2026-12-06" });
+  assert.ok(v);
+  assert.equal(v.visitNo, 3);
+  assert.deepEqual(v.history.map((h) => h.date), ["2026-11-01", "2026-10-01"]);
+  assert.deepEqual(v.row.handed, ["名刺", "手土産"]);
+  assert.equal(v.row.category, "居宅介護支援");
+  assert.equal(v.office?.address, "千葉市花見川区1-1");
+  assert.equal(buildVisitReport(records, offices, { id: "nope", company: "テスト", today: "2026-12-06" }), null);
+  assert.equal(visitFileName("2026-12-05", "ケアプラン A/B"), "営業訪問報告書_2026-12-05_ケアプランAB.pdf");
 });

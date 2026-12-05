@@ -36,7 +36,7 @@ import type { Row } from "./OfficeList";
 import { peopleOf, SalesLine, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
-import { reportFileName } from "@/lib/report";
+import { ReportButtons, VisitPdfLinks } from "./ReportButtons";
 
 export type SalesView = "never" | "absent" | "met" | "all" | "log";
 export type SalesTargetCat = "both" | "cm" | "cs";
@@ -453,6 +453,9 @@ function LogList({
                         </p>
                       )}
                       {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
+                      <div className="mt-0.5 flex flex-wrap justify-end gap-x-3">
+                        <VisitPdfLinks r={r} />
+                      </div>
                     </li>
                   );
                 })}
@@ -461,83 +464,6 @@ function LogList({
           ))}
         </>
       )}
-    </div>
-  );
-}
-
-/**
- * 営業活動報告書（PDF）を作る・見る・保存する・共有する。
- * PDF はサーバー（/api/report）が作る。共有は端末の共有シート（メール・LINE・AirDrop など）を使う
- */
-function ReportButtons({ month, by, onCsv }: { month: string; by: string; onCsv: () => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const name = reportFileName(month, by || undefined);
-  const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
-
-  const getPdf = async (): Promise<File> => {
-    const r = await fetch(`/api/report?month=${month}${by ? `&by=${encodeURIComponent(by)}` : ""}`, { cache: "no-store" });
-    if (r.status === 401) {
-      window.location.assign(new URL("/login", window.location.href));
-      throw new Error("ログインし直してください");
-    }
-    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `報告書を作れませんでした（${r.status}）`);
-    return new File([await r.blob()], name, { type: "application/pdf" });
-  };
-  const run = (key: string, fn: (f: File) => Promise<void> | void) => async () => {
-    setBusy(key);
-    setErr(null);
-    try {
-      await fn(await getPdf());
-    } catch (e) {
-      // 共有シートを閉じただけ（AbortError）は失敗ではない
-      if (!(e instanceof DOMException && e.name === "AbortError")) setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-  const open = run("open", (f) => {
-    const url = URL.createObjectURL(f);
-    if (!window.open(url, "_blank", "noopener")) window.location.assign(url);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  });
-  const download = run("dl", (f) => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(f);
-    a.download = f.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-  });
-  const share = run("share", async (f) => {
-    if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: f.name.replace(/\.pdf$/, "") });
-    else throw new Error("この端末では共有できません。「ダウンロード」で保存してから送ってください");
-  });
-
-  return (
-    <div className="grid gap-1.5 border-t border-white/10 pt-2">
-      <p className="text-xs font-bold">
-        営業活動報告書（PDF）
-        <span className="ml-1 font-normal text-muted">{by ? `${by}さんの分` : "全員の分"}</span>
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={`${ACT} ${ACT_MAIN} py-1.5 text-xs`} onClick={open} disabled={!!busy}>
-          {busy === "open" ? "作っています…" : "開く"}
-        </button>
-        <button type="button" className={`${ACT} py-1.5 text-xs`} onClick={download} disabled={!!busy}>
-          {busy === "dl" ? "作っています…" : "ダウンロード"}
-        </button>
-        {canShare && (
-          <button type="button" className={`${ACT} py-1.5 text-xs`} onClick={share} disabled={!!busy}>
-            {busy === "share" ? "作っています…" : "共有（メール・LINE など）"}
-          </button>
-        )}
-        <button type="button" className="ml-auto text-[11px] text-muted underline underline-offset-2" onClick={onCsv}>
-          CSV（Excel）
-        </button>
-      </div>
-      {err && <p className="text-xs font-bold text-[#fb7185]">{err}</p>}
     </div>
   );
 }

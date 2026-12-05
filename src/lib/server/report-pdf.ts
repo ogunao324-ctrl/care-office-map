@@ -1,5 +1,5 @@
 /**
- * 営業活動報告書（PDF・A4縦）を描く。サーバーでだけ動く（/api/report）。
+ * 営業活動報告書（月ごと）と営業訪問報告書（1回分）の PDF（A4縦）を描く。サーバーでだけ動く（/api/report）。
  *
  * 書体は Noto Sans JP（SIL Open Font License。src/server-assets/fonts/）。
  * 1書体 5MB あるので、報告書に出てくる文字だけを切り出して（subset-font）埋め込む。
@@ -11,7 +11,8 @@ import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import subsetFont from "subset-font";
-import type { ReportData, ReportRow } from "@/lib/report";
+import type { ReportData, ReportRow, VisitReportData } from "@/lib/report";
+import { HANDED_PRESETS } from "@/lib/sales";
 
 const FONT_DIR = path.join(process.cwd(), "src/server-assets/fonts");
 
@@ -309,5 +310,235 @@ export async function renderReportPdf(d: ReportData): Promise<Uint8Array> {
     text(p, pn, W - M - f.r.widthOfTextAtSize(pn, 7.5), M - 4, 7.5, f.r, GRAY);
   });
 
+  return doc.save();
+}
+
+// ---------- 1回分の報告書（営業訪問報告書） ----------
+
+const VISIT_TEXT =
+  "営業訪問報告書事業所報告者作成日管理者確認担当1.訪問の内容2.内容・反応3.これまでの訪問（直近5回）4.所感・次回への申し送り" +
+  "訪問日時先所在地電話回数この事業所へ回目の結果担当者に面会できた不在のため会えなかった渡した物その他記録者日付" +
+  "記録はありません今回が初めてです続きはアプリで見てください（）：・、／" +
+  HANDED_PRESETS.join("");
+
+function visitTextOf(d: VisitReportData): string {
+  const parts: string[] = [FIXED_TEXT, VISIT_TEXT, d.company, d.office?.address ?? "", d.office?.tel ?? "", d.office?.corp ?? ""];
+  for (const r of [d.row, ...d.history]) parts.push(r.officeName, r.category ?? "", r.person ?? "", r.handed.join("、"), r.note ?? "", r.by ?? "", r.time ?? "");
+  return [...new Set([...parts.join("")])].join("");
+}
+
+const longDay = (iso: string) => {
+  const [y, m, d] = ymd(iso);
+  return `${y}年${m}月${d}日（${WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}）`;
+};
+
+/** チェック欄（□ と ✓）。書体に頼らず線で描く */
+function checkbox(page: PDFPage, x: number, top: number, on: boolean, size = 9) {
+  page.drawRectangle({ x, y: top - size, width: size, height: size, borderColor: on ? ACCENT : LINE, borderWidth: 0.9 });
+  if (on) {
+    const t = 1.3;
+    page.drawLine({ start: { x: x + size * 0.18, y: top - size * 0.52 }, end: { x: x + size * 0.42, y: top - size * 0.8 }, thickness: t, color: ACCENT });
+    page.drawLine({ start: { x: x + size * 0.42, y: top - size * 0.8 }, end: { x: x + size * 0.86, y: top - size * 0.16 }, thickness: t, color: ACCENT });
+  }
+}
+
+/** 行の中身を「□ 文字」で並べ、幅を超えたら折り返す。使った高さを返す */
+function checks(page: PDFPage, f: Fonts, items: [string, boolean][], x: number, top: number, width: number): number {
+  const size = 9;
+  const gap = 14;
+  let cx = x;
+  let line = 0;
+  for (const [label, on] of items) {
+    const w = size + 4 + f.r.widthOfTextAtSize(label, size);
+    if (cx > x && cx + w > x + width) {
+      cx = x;
+      line++;
+    }
+    const ty = top - line * 16;
+    checkbox(page, cx, ty, on, size);
+    text(page, label, cx + size + 4, ty + 0.5, size, on ? f.b : f.r, on ? INK : GRAY);
+    cx += w + gap;
+  }
+  return (line + 1) * 16;
+}
+
+export async function renderVisitPdf(d: VisitReportData): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const r = d.row;
+  doc.setTitle(`営業訪問報告書 ${r.date} ${r.officeName}`);
+  doc.setCreator("つむぐ営業マップ");
+  doc.setProducer("つむぐ営業マップ");
+  const f = await loadFonts(doc, visitTextOf(d));
+  const page = doc.addPage([W, H]);
+  const bottom = M + FOOT;
+  let y = H - M;
+
+  // ---------- 見出し ----------
+  const title = "営業訪問報告書";
+  text(page, title, (W - f.b.widthOfTextAtSize(title, 20)) / 2, y, 20, f.b);
+  y -= 30;
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: ACCENT });
+  y -= 12;
+  const info: [string, string][] = [
+    ["事業所", d.company],
+    ["報告者", r.by ?? ""],
+    ["作成日", jpDate(d.created)],
+  ];
+  info.forEach(([k, v], i) => {
+    text(page, k, M, y - i * 16, 9, f.b, GRAY);
+    text(page, v, M + 52, y - i * 16, 9.5, f.r);
+  });
+  const stamps = ["管理者", "確認", "担当"];
+  const sw = 52;
+  stamps.forEach((s, i) => {
+    const x = W - M - sw * (stamps.length - i);
+    rect(page, x, y, sw, 14, { fill: HEAD_BG });
+    text(page, s, x + (sw - f.r.widthOfTextAtSize(s, 8)) / 2, y - 3, 8, f.r, GRAY);
+    rect(page, x, y - 14, sw, 40);
+  });
+  y -= 68;
+
+  const heading = (s: string) => {
+    page.drawRectangle({ x: M, y: y - 13, width: 3, height: 13, color: ACCENT });
+    text(page, s, M + 8, y, 11.5, f.b);
+    y -= 22;
+  };
+
+  // ---------- 1. 訪問の内容（項目と値の表） ----------
+  heading("1. 訪問の内容");
+  const kw = 84;
+  const vw = CW - kw;
+  const vx = M + kw + PAD + 2;
+  /** 1行分の枠と項目名を描き、draw で中身を描く。中身の高さは h */
+  const field = (label: string, h: number, draw: (top: number) => void) => {
+    rect(page, M, y, kw, h, { fill: HEAD_BG });
+    rect(page, M + kw, y, vw, h);
+    text(page, label, M + PAD + 2, y - (h - 9) / 2, 9, f.r, GRAY);
+    draw(y);
+    y -= h;
+  };
+  const plain = (label: string, v: string, opt: { bold?: boolean; sub?: string } = {}) => {
+    const font = opt.bold ? f.b : f.r;
+    const ls = wrap(v || "", font, 10, vw - PAD * 2 - 4);
+    const h = Math.max(22, ls.length * 14 + (opt.sub ? 12 : 0) + 8);
+    field(label, h, (top) => {
+      ls.forEach((l, i) => text(page, l, vx, top - 5.5 - i * 14, 10, font));
+      if (opt.sub) text(page, opt.sub, vx, top - 5.5 - ls.length * 14, 8, f.r, GRAY);
+    });
+  };
+
+  plain("訪問日時", `${longDay(r.date)}${r.time ? `　${r.time}` : ""}`, { bold: true });
+  plain("訪問先", r.officeName, { bold: true, sub: [r.category, d.office?.corp].filter(Boolean).join("　") || undefined });
+  if (d.office?.address) plain("所在地", d.office.address);
+  if (d.office?.tel) plain("電話", d.office.tel);
+  plain("訪問回数", `この事業所へ ${d.visitNo} 回目の訪問`);
+  field("結果", 24, (top) => {
+    checks(page, f, [["担当者に面会できた", !r.absent], ["不在のため担当者に会えなかった", r.absent]], vx, top - 7.5, vw - PAD * 2);
+  });
+  plain(r.absent ? "会えなかった担当者" : "面会した担当者", r.person ?? "");
+  {
+    const others = r.handed.filter((h) => !(HANDED_PRESETS as readonly string[]).includes(h));
+    const items: [string, boolean][] = [
+      ...HANDED_PRESETS.map((h): [string, boolean] => [h, r.handed.includes(h)]),
+      [others.length ? `その他（${others.join("・").slice(0, 30)}）` : "その他", others.length > 0],
+    ];
+    // 高さを先に測るため、いったん描かずに数える
+    let line = 0;
+    let cx = 0;
+    for (const [label] of items) {
+      const w = 13 + f.r.widthOfTextAtSize(label, 9);
+      if (cx > 0 && cx + w > vw - PAD * 2) {
+        cx = 0;
+        line++;
+      }
+      cx += w + 14;
+    }
+    field("渡した物", (line + 1) * 16 + 8, (top) => checks(page, f, items, vx, top - 7.5, vw - PAD * 2));
+  }
+  plain("記録者", r.by ?? "");
+  y -= 16;
+
+  // ---------- 2. 内容・反応 ----------
+  heading("2. 内容・反応");
+  const histRows = Math.max(1, d.history.length);
+  // 下に「これまでの訪問」と「所感」を残す分を引いた高さまで
+  const reserve = 22 + 16 + histRows * 32 + 16 + 22 + 80;
+  const noteMaxH = Math.max(60, y - bottom - reserve);
+  {
+    const fs = 9.5;
+    const lh = fs * 1.6;
+    let ls = wrap(r.note ?? "", f.r, fs, CW - 20);
+    const maxLines = Math.floor((noteMaxH - 12) / lh);
+    if (ls.length > maxLines) ls = [...ls.slice(0, maxLines - 1), "…（続きはアプリで見てください）"];
+    const h = Math.max(70, ls.length * lh + 12);
+    rect(page, M, y, CW, h);
+    ls.forEach((l, i) => text(page, l, M + 10, y - 7 - i * lh, fs, f.r, l.startsWith("…（続き") ? GRAY : INK));
+    y -= h + 16;
+  }
+
+  // ---------- 3. これまでの訪問 ----------
+  heading("3. これまでの訪問（直近5回）");
+  if (!d.history.length) {
+    text(page, "この事業所への訪問は今回が初めてです。", M + 4, y, 9, f.r, GRAY);
+    y -= 18;
+  } else {
+    const cols: Col[] = [
+      { title: "日付", w: 56 },
+      { title: "結果", w: 30, center: true },
+      { title: "担当者", w: 70 },
+      { title: "渡した物", w: 80 },
+      { title: "内容・反応", w: CW - 56 - 30 - 70 - 80 - 40 },
+      { title: "記録者", w: 40 },
+    ];
+    let x = M;
+    for (const c of cols) {
+      rect(page, x, y, c.w, 15, { fill: HEAD_BG });
+      const tx = c.center ? x + (c.w - f.b.widthOfTextAtSize(c.title, 7.5)) / 2 : x + PAD;
+      text(page, c.title, tx, y - 3.5, 7.5, f.b, GRAY);
+      x += c.w;
+    }
+    y -= 15;
+    for (const h of d.history) {
+      const one = (s: string, ci: number) => {
+        const ls = wrap(s.replace(/\n/g, " "), f.r, FS, cols[ci].w - PAD * 2);
+        return ls.length > 2 ? [ls[0], `${ls[1].slice(0, -1)}…`] : ls;
+      };
+      const cs: Line[][] = [
+        [{ s: shortDay(h.date) }, ...(h.time ? [{ s: h.time, small: true, color: GRAY }] : [])],
+        [h.absent ? { s: "不在", color: ABSENT, bold: true } : { s: "面会" }],
+        one(h.person ?? "", 2).map((s) => ({ s })),
+        one(h.handed.join("・"), 3).map((s) => ({ s })),
+        one(h.note ?? "", 4).map((s) => ({ s })),
+        one(h.by ?? "", 5).map((s) => ({ s })),
+      ];
+      const rh = Math.max(...cs.map((c) => c.length)) * LH + PAD * 2;
+      x = M;
+      cs.forEach((c, ci) => {
+        const col = cols[ci];
+        rect(page, x, y, col.w, rh);
+        c.forEach((l, li) => {
+          const size = l.small ? FS - 1.5 : FS;
+          const font = l.bold ? f.b : f.r;
+          const tx = col.center ? x + (col.w - font.widthOfTextAtSize(l.s, size)) / 2 : x + PAD;
+          text(page, l.s, tx, y - PAD - li * LH - (FS - size) / 2, size, font, l.color ?? INK);
+        });
+        x += col.w;
+      });
+      y -= rh;
+    }
+    y -= 16;
+  }
+
+  // ---------- 4. 所感・次回への申し送り（残りの高さいっぱいの空欄） ----------
+  heading("4. 所感・次回への申し送り");
+  const boxH = Math.max(60, y - bottom - 6);
+  rect(page, M, y, CW, boxH);
+  const step = 20;
+  for (let ly = y - step; ly > y - boxH + 4; ly -= step) {
+    page.drawLine({ start: { x: M + 8, y: ly }, end: { x: W - M - 8, y: ly }, thickness: 0.4, color: rgb(0.85, 0.87, 0.89) });
+  }
+
+  const foot = `${d.company}　営業訪問報告書（${r.date}・${r.officeName}）`;
+  text(page, foot.length > 60 ? `${foot.slice(0, 59)}…` : foot, M, M - 4, 7.5, f.r, GRAY);
   return doc.save();
 }
