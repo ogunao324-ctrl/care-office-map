@@ -33,9 +33,9 @@ export function kindLabel(k: SalesKind): string {
 
 /**
  * 「渡した物・送った物」の候補（チェックを付けるだけで入る。ほかは自由に書ける）
- * 2026-12-05、ユーザーの指定「名刺、パンフレット、空き状況の案内、菓子折り」
+ * 2026-12-05、ユーザーの指定「名刺、パンフレット、空き状況の案内」（菓子折りは同日に外した。前の記録に入っている分は「その他」として残る）
  */
-export const HANDED_PRESETS = ["名刺", "パンフレット", "空き状況の案内", "菓子折り"];
+export const HANDED_PRESETS = ["名刺", "パンフレット", "空き状況の案内"];
 
 /** 読点・カンマ区切りの文字 ⇔ 一覧（渡した物・担当者） */
 export function splitList(s: string | undefined): string[] {

@@ -91,7 +91,7 @@ test("担当者・渡した物の並び（「、」で区切って持つ）", ()
   assert.deepEqual(splitList("山田、 佐藤,鈴木，山田"), ["山田", "佐藤", "鈴木"]);
   assert.deepEqual(splitList(undefined), []);
   assert.equal(joinList(["名刺", " パンフレット ", "", "名刺"]), "名刺、パンフレット");
-  assert.ok(HANDED_PRESETS.includes("菓子折り"));
+  assert.deepEqual(HANDED_PRESETS, ["名刺", "パンフレット", "空き状況の案内"]);
 });
 
 test("記録の保存先を環境変数から見つける", () => {
