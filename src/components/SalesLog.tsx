@@ -2,7 +2,7 @@
 
 /**
  * 営業の記録の入力欄と、事業所ごとの記録の一覧
- *  - SalesForm … 記録を付ける・直す。何か所にもまとめて付ける（FAX を一斉に送ったときなど）
+ *  - SalesForm … 記録を付ける・直す（RecordPage の全画面の中に置く）
  *  - SalesLog  … 「さがす」の詳細・「営業」タブで、その事業所の記録を新しい順に出す
  *  - StatusBadge … 状態（予定日が来た・最近連絡した・しばらく連絡なし・まだ）の札
  */
@@ -56,12 +56,15 @@ export function SalesForm({
   initial,
   people = [],
   onDone,
+  page = false,
 }: {
   targets: SalesTarget[];
   initial?: SalesRecord;
   /** この事業所でこれまでに挨拶した担当者（チェックするだけで入る） */
   people?: string[];
   onDone: () => void;
+  /** 記録の画面（全画面）に置くとき。枠と見出しを付けず、保存ボタンを下に貼り付ける */
+  page?: boolean;
 }) {
   const sales = useSales();
   const today = sales?.today ?? "";
@@ -122,11 +125,16 @@ export function SalesForm({
   const label = "text-xs font-bold text-muted";
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl border border-accent/25 bg-accent/[0.05] p-3 text-[13px]">
-      <p className="text-xs font-bold">
-        {initial ? "記録を直す" : bulk ? `${targets.length}か所にまとめて記録` : "記録を付ける"}
-        {bulk && <span className="font-normal text-muted">（同じ内容を1か所ずつ記録します）</span>}
-      </p>
+    <form
+      onSubmit={submit}
+      className={page ? "grid gap-5 text-[14px]" : "grid gap-3 rounded-xl border border-accent/25 bg-accent/[0.05] p-3 text-[13px]"}
+    >
+      {!page && (
+        <p className="text-xs font-bold">
+          {initial ? "記録を直す" : bulk ? `${targets.length}か所にまとめて記録` : "記録を付ける"}
+          {bulk && <span className="font-normal text-muted">（同じ内容を1か所ずつ記録します）</span>}
+        </p>
+      )}
 
       <div className="grid gap-1.5">
         <span className={label}>いつ</span>
@@ -202,11 +210,17 @@ export function SalesForm({
       </div>
 
       {err && <p role="alert" className="rounded-lg bg-[#f43f5e]/15 px-2.5 py-1.5 text-xs font-bold">{err}</p>}
-      <div className="flex flex-wrap gap-1.5">
-        <button type="submit" disabled={saving} className={`${ACT} ${ACT_MAIN} px-5 py-2 disabled:opacity-50`}>
+      <div
+        className={
+          page
+            ? "sticky bottom-0 -mx-4 grid grid-cols-[1fr_auto] gap-2 border-t border-white/10 bg-[#071015]/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md"
+            : "flex flex-wrap gap-1.5"
+        }
+      >
+        <button type="submit" disabled={saving} className={`${ACT} ${ACT_MAIN} ${page ? "justify-center py-3 text-center text-base" : "px-5 py-2"} disabled:opacity-50`}>
           {saving ? "保存しています…" : "保存"}
         </button>
-        <button type="button" onClick={onDone} className={`${ACT} py-2`}>
+        <button type="button" onClick={onDone} className={`${ACT} ${page ? "px-5 py-3 text-base" : "py-2"}`}>
           やめる
         </button>
       </div>
@@ -252,10 +266,8 @@ export function peopleOf(s: OfficeSales | undefined): string[] {
 
 export function RecordItem({ r, today, people }: { r: SalesRecord; today: string; people: string[] }) {
   const sales = useSales();
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const kind = SALES_KINDS.find((k) => k.id === r.kind);
-  if (editing) return <SalesForm targets={[{ name: r.officeName, nos: r.nos }]} initial={r} people={people} onDone={() => setEditing(false)} />;
   const del = async () => {
     if (!sales || !window.confirm(`${fmtDay(r.date, today)}の記録を消します。よろしいですか？（ほかの人の画面からも消えます）`)) return;
     setBusy(true);
@@ -295,7 +307,7 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
       )}
       {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
       <div className="flex gap-3 text-[11px] text-muted">
-        <button type="button" onClick={() => setEditing(true)} className="underline underline-offset-2">
+        <button type="button" onClick={() => sales?.openRecord({ targets: [{ name: r.officeName, nos: r.nos }], initial: r, people })} className="underline underline-offset-2">
           直す
         </button>
         <button type="button" onClick={del} disabled={busy} className="underline underline-offset-2">
@@ -307,9 +319,8 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
 }
 
 /** 事業所の詳細に出す「営業の記録」 */
-export function SalesLog({ officeId, target, defaultOpen = false }: { officeId: string; target: SalesTarget; defaultOpen?: boolean }) {
+export function SalesLog({ officeId, target }: { officeId: string; target: SalesTarget }) {
   const sales = useSales();
-  const [adding, setAdding] = useState(defaultOpen);
   const [all, setAll] = useState(false);
   const s = sales?.byOffice.get(officeId);
   const people = useMemo(() => peopleOf(s), [s]);
@@ -322,11 +333,13 @@ export function SalesLog({ officeId, target, defaultOpen = false }: { officeId: 
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-xs font-bold">営業の記録</p>
         <StatusBadge status={status} />
-        {!adding && (
-          <button type="button" onClick={() => setAdding(true)} className={`${ACT} ${ACT_MAIN} ml-auto py-1 text-xs`}>
-            ＋ 記録を付ける
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => sales.openRecord({ targets: [target], people })}
+          className={`${ACT} ${ACT_MAIN} ml-auto py-1 text-xs`}
+        >
+          ＋ 記録を付ける
+        </button>
       </div>
       {sales.error && !sales.records && <p className="text-xs text-[#fb7185]">記録を読み込めませんでした：{sales.error}</p>}
       {list.length > 0 && (
@@ -334,7 +347,6 @@ export function SalesLog({ officeId, target, defaultOpen = false }: { officeId: 
           <SalesLine s={s} today={sales.today} />
         </p>
       )}
-      {adding && <SalesForm targets={[target]} people={people} onDone={() => setAdding(false)} />}
       {list.length > 0 && (
         <ol className="grid gap-1.5">
           {shown.map((r) => (

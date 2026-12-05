@@ -15,6 +15,15 @@ import type { OfficeSales, SalesInput, SalesRecord } from "@/lib/sales";
 const BY_KEY = "care-office-map:sales-by";
 const REFRESH_MS = 5 * 60_000;
 
+/** 記録の画面を開くときに渡すもの */
+export type RecordRequest = {
+  targets: { name: string; nos: string[] }[];
+  /** 直すときの元の記録 */
+  initial?: SalesRecord;
+  /** この事業所でこれまでに挨拶した担当者 */
+  people?: string[];
+};
+
 export type SalesApi = {
   records: SalesRecord[] | null;
   error: string | null;
@@ -30,6 +39,8 @@ export type SalesApi = {
   /** これまでに記録した人の名前（入力の候補） */
   byNames: string[];
   reload: () => void;
+  /** 記録の画面（全画面）を開く */
+  openRecord: (req: RecordRequest) => void;
 };
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {

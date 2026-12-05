@@ -6,8 +6,7 @@
  *  - 上の数字：まだ行っていない／行ったが不在／営業を行った／今月の記録
  *  - 一覧の見方：まだ → 不在 → 営業を行った → 全部 → 月ごとの記録（月を選んで、その月の全員の記録を日ごとに）
  *    （予定日・しばらく連絡なし は使わない。行ったか・まだか だけ分かればよい。2026-12-05、ユーザーの指示）
- *  - 各行から、その場で記録を付ける・詳細を開く・電話
- *  - 印を付けた所を、自社から近い順の道順（Googleマップ）で開く・名前と住所の一覧をコピー・まとめて記録
+ *  - 各行から、記録の画面（全画面）を開く・詳細を開く・電話
  *  - 記録を CSV（Excel）で書き出す
  *
  * 不在・営業を行ったは、距離の絞り込みに関係なく、記録のある事業所を全部出す（遠くの記録を見落とさないため）。
@@ -15,8 +14,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { categoryColor, digitsOnly, formatDistance, type LatLng } from "@/lib/offices";
-import { MAX_WAYPOINTS, orderStops, routeUrl } from "@/lib/route";
+import { categoryColor, digitsOnly, formatDistance } from "@/lib/offices";
 import {
   daysBetween,
   fmtDay,
@@ -35,7 +33,7 @@ import {
   type SalesStatus,
 } from "@/lib/sales";
 import type { Row } from "./OfficeList";
-import { peopleOf, SalesForm, SalesLine, StatusBadge } from "./SalesLog";
+import { peopleOf, SalesLine, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
 
@@ -49,8 +47,6 @@ export const SALES_TARGETS: { value: SalesTargetCat; label: string }[] = [
 ];
 
 const SHOW = 30;
-/** まとめて記録できる数（API の上限と揃える） */
-const MAX_SELECT = 50;
 
 export function isSalesTarget(o: Row, t: SalesTargetCat): boolean {
   return t === "both" ? o.categories.includes("cm") || o.categories.includes("cs") : o.categories.includes(t);
@@ -67,12 +63,8 @@ export function SalesBoard({
   rows,
   target,
   radiusKm,
-  center,
   view,
   onView,
-  selected,
-  onToggle,
-  onClear,
   highlightId,
   onFocus,
   onOpenOffice,
@@ -80,22 +72,14 @@ export function SalesBoard({
   rows: Row[];
   target: SalesTargetCat;
   radiusKm: number;
-  center: LatLng;
   view: SalesView;
   onView: (v: SalesView) => void;
-  selected: string[];
-  onToggle: (id: string) => void;
-  onClear: () => void;
   highlightId: string | null;
   onFocus: (id: string) => void;
   onOpenOffice: (id: string) => void;
 }) {
   const sales = useSales();
   const [shown, setShown] = useState(SHOW);
-  const [openForm, setOpenForm] = useState<string | null>(null);
-  const [bulk, setBulk] = useState(false);
-  const [returnHome, setReturnHome] = useState(true);
-  const [copied, setCopied] = useState(false);
 
   const today = sales?.today ?? "";
   const byOffice = sales?.byOffice;
@@ -127,28 +111,6 @@ export function SalesBoard({
   const monthRecords = useMemo(() => (sales?.records ?? []).filter((r) => r.date.startsWith(month)), [sales?.records, month]);
 
   if (!sales) return null;
-
-  const rowById = new Map(rows.map((o) => [o.id, o]));
-  const chosen = selected.map((id) => rowById.get(id)).filter((o): o is Row => !!o);
-  const routable = orderStops(
-    center,
-    chosen.filter((o) => o.lat != null && o.lng != null).map((o) => ({ lat: o.lat as number, lng: o.lng as number, o })),
-  );
-  const url = routeUrl(center, routable, returnHome);
-  const routeMax = returnHome ? MAX_WAYPOINTS : MAX_WAYPOINTS + 1;
-
-  const copyList = async () => {
-    const text = routable
-      .map(({ o }, i) => [`${i + 1}. ${o.name}`, `   ${o.address}`, o.tel ? `   TEL ${o.tel}` : "", o.fax ? `   FAX ${o.fax}` : ""].filter(Boolean).join("\n"))
-      .join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // コピーできない端末では何もしない
-    }
-  };
 
   /** 記録を CSV（Excel）で書き出す。name はファイル名の後ろ（日付や月） */
   const exportCsv = (records: SalesRecord[] = sales.records ?? [], name = today) => {
@@ -251,27 +213,15 @@ export function SalesBoard({
             <ol className="grid gap-1.5">
               {current.slice(0, shown).map((o) => {
                 const s = byOffice?.get(o.id);
-                const on = selected.includes(o.id);
                 const st = statusById.get(o.id) ?? "never";
                 const cat = o.categories.includes("cm") ? "cm" : o.categories.includes("cs") ? "cs" : o.categories[0];
                 return (
                   <li
                     key={o.id}
                     id={`sb-${o.id}`}
-                    className={`card card-hover grid gap-1 px-3 py-2 ${highlightId === o.id ? "card-on" : on ? "border-accent/50" : ""}`}
+                    className={`card card-hover grid gap-1 px-3 py-2 ${highlightId === o.id ? "card-on" : ""}`}
                   >
-                    <div className="grid grid-cols-[auto_1fr_auto] items-start gap-x-2.5">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={on}
-                        aria-label={`${o.name}に印を付ける`}
-                        disabled={!on && selected.length >= MAX_SELECT}
-                        onClick={() => onToggle(o.id)}
-                        className={`mt-0.5 grid h-6 w-6 place-items-center rounded-md border-2 text-sm font-bold ${on ? "border-transparent bg-grad" : "border-white/25 bg-transparent text-transparent"} disabled:opacity-40`}
-                      >
-                        ✓
-                      </button>
+                    <div className="grid grid-cols-[1fr_auto] items-start gap-x-2.5">
                       <button type="button" onClick={() => onFocus(o.id)} className="min-w-0 text-left">
                         <span className="block break-words text-[14px] font-bold leading-snug">
                           <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: categoryColor(cat) }} />
@@ -284,10 +234,14 @@ export function SalesBoard({
                       </button>
                       <span className="whitespace-nowrap text-sm tabular-nums">{formatDistance(o.distance)}</span>
                     </div>
-                    <p className="break-words pl-[34px] text-xs text-muted">{o.address}</p>
-                    <div className="flex flex-wrap gap-1.5 pl-[34px]">
-                      <button type="button" className={`${ACT} ${openForm === o.id ? "" : ACT_MAIN} py-1 text-xs`} onClick={() => setOpenForm((c) => (c === o.id ? null : o.id))}>
-                        {openForm === o.id ? "閉じる" : "＋ 記録"}
+                    <p className="break-words text-xs text-muted">{o.address}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        className={`${ACT} ${ACT_MAIN} py-1.5 text-xs`}
+                        onClick={() => sales.openRecord({ targets: [{ name: o.name, nos: officeNos(o) }], people: peopleOf(s) })}
+                      >
+                        ＋ 記録
                       </button>
                       {o.tel && (
                         <a className={`${ACT} py-1 text-xs`} href={`tel:${digitsOnly(o.tel)}`}>
@@ -298,11 +252,6 @@ export function SalesBoard({
                         詳細・過去の記録
                       </button>
                     </div>
-                    {openForm === o.id && (
-                      <div className="pl-[34px]">
-                        <SalesForm targets={[{ name: o.name, nos: officeNos(o) }]} people={peopleOf(s)} onDone={() => setOpenForm(null)} />
-                      </div>
-                    )}
                   </li>
                 );
               })}
@@ -318,52 +267,6 @@ export function SalesBoard({
             </button>
           )}
         </>
-      )}
-
-      {selected.length > 0 && (
-        <div className="card card-hero sticky bottom-0 z-10 grid gap-1.5 bg-[#0b141b]/95! px-3 py-2 backdrop-blur-md">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-            <b>{chosen.length}か所に印</b>
-            <label className="flex items-center gap-1 text-xs">
-              <input type="checkbox" checked={returnHome} onChange={(e) => setReturnHome(e.target.checked)} />
-              最後に自社へ戻る
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                onClear();
-                setBulk(false);
-              }}
-              className="ml-auto text-xs text-muted underline underline-offset-2"
-            >
-              解除
-            </button>
-          </div>
-          {routable.length > routeMax && <p className="text-[11px] text-muted">道順は近い順に{routeMax}か所までです（Googleマップの決まり）。</p>}
-          <div className="flex flex-wrap gap-1.5">
-            {url && (
-              <a className={`${ACT} ${ACT_MAIN}`} target="_blank" rel="noopener" href={url}>
-                道順を開く（Googleマップ）
-              </a>
-            )}
-            <button type="button" className={ACT} onClick={copyList}>
-              {copied ? "コピーしました" : "一覧をコピー"}
-            </button>
-            <button type="button" className={ACT} onClick={() => setBulk((v) => !v)} aria-expanded={bulk}>
-              まとめて記録
-            </button>
-          </div>
-          {bulk && (
-            <div className="max-h-[60dvh] overflow-y-auto">
-              <SalesForm
-                targets={chosen.map((o) => ({ name: o.name, nos: officeNos(o) }))}
-                onDone={() => {
-                  setBulk(false);
-                }}
-              />
-            </div>
-          )}
-        </div>
       )}
 
       <div className="mt-3 grid gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-xs text-muted">

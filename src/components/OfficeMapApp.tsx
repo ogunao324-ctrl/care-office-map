@@ -65,7 +65,8 @@ import { SearchJump } from "./SearchJump";
 import { SalesPanel, sortSales, type SalesItem, type SalesSort } from "./SalesPanel";
 import { SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
 import { SalesLog } from "./SalesLog";
-import { SalesContext, useSalesStore, type SalesApi } from "./useSales";
+import { SalesContext, useSalesStore, type RecordRequest, type SalesApi } from "./useSales";
+import { RecordPage } from "./RecordPage";
 import { TrendPanel } from "./TrendPanel";
 import { lighten, Note, PickChips } from "./ui";
 
@@ -213,7 +214,8 @@ export function OfficeMapApp() {
   const salesStore = useSalesStore();
   const [salesView, setSalesView] = useState<SalesView>("never");
   const [salesTarget, setSalesTarget] = useState<SalesTargetCat>("both");
-  const [boardSel, setBoardSel] = useState<string[]>([]);
+  /** 開いている記録の画面（null なら閉じている） */
+  const [recordReq, setRecordReq] = useState<RecordRequest | null>(null);
   const [boardHi, setBoardHi] = useState<string | null>(null);
   /** 地図の点を押して選んだ事業所（「営業」の上に記録の欄を出す） */
   const [boardPick, setBoardPick] = useState<string | null>(null);
@@ -284,9 +286,23 @@ export function OfficeMapApp() {
     () => summarize(salesStore.records ?? [], data?.offices ?? []).byOffice,
     [salesStore.records, data],
   );
+  // 記録の画面は履歴を1つ積んで開く（端末の「戻る」で閉じられるように）
+  const openRecord = useCallback((req: RecordRequest) => {
+    setRecordReq(req);
+    window.history.pushState({ careRecord: true }, "");
+  }, []);
+  const closeRecord = useCallback(() => {
+    if ((window.history.state as { careRecord?: boolean } | null)?.careRecord) window.history.back();
+    else setRecordReq(null);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setRecordReq(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const salesApi: SalesApi = useMemo(
-    () => ({ ...salesStore, byOffice: salesByOffice, today }),
-    [salesStore, salesByOffice, today],
+    () => ({ ...salesStore, byOffice: salesByOffice, today, openRecord }),
+    [salesStore, salesByOffice, today, openRecord],
   );
   const boardOffices = useMemo(
     () => (mode === "sales" ? salesOffices(rows, (id) => salesByOffice.has(id), salesTarget, radius) : []),
@@ -577,7 +593,7 @@ export function OfficeMapApp() {
           lat: o.lat as number,
           lng: o.lng as number,
           color: STATUS_INFO[statusOf(salesByOffice.get(o.id))].color,
-          style: boardSel.includes(o.id) ? ("new" as const) : ("normal" as const),
+          style: "normal" as const,
         }));
     }
     if (mode === "compete") {
@@ -631,7 +647,7 @@ export function OfficeMapApp() {
         // 絞り込みで表示中の種類のうち、いちばん先のものの色で塗る
         color: categoryColor(o.categories.find((c) => cats[c]) ?? o.categories[0]),
       }));
-  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale, boardOffices, salesByOffice, boardSel]);
+  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale, boardOffices, salesByOffice]);
 
   const onMapSelect = useCallback(
     (id: string, spot: number) => {
@@ -930,12 +946,8 @@ export function OfficeMapApp() {
                   rows={rows}
                   target={salesTarget}
                   radiusKm={radius}
-                  center={center}
                   view={salesView}
                   onView={setSalesView}
-                  selected={boardSel}
-                  onToggle={(id) => setBoardSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))}
-                  onClear={() => setBoardSel([])}
                   highlightId={boardHi}
                   onFocus={(id) => {
                     setBoardHi(id);
@@ -1210,6 +1222,7 @@ export function OfficeMapApp() {
         </div>
       </div>
     </div>
+    {recordReq && <RecordPage req={recordReq} rows={rows} byOffice={salesByOffice} today={today} onClose={closeRecord} />}
     </SalesContext.Provider>
   );
 }
