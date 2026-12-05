@@ -115,6 +115,7 @@ export function SalesForm({
       } else {
         await sales.add(targets.map((t) => ({ ...base, nos: t.nos, officeName: t.name }) as SalesInput));
       }
+      sales.notify(initial ? "記録を直しました" : absent ? "記録しました（不在）" : "記録しました");
       onDone();
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));
@@ -274,6 +275,7 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
     setBusy(true);
     try {
       await sales.remove(r.id);
+      sales.notify("記録を消しました");
     } catch (e) {
       window.alert(e instanceof Error ? e.message : String(e));
       setBusy(false);

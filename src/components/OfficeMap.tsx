@@ -491,7 +491,7 @@ export function OfficeMap({
           </button>
         ))}
       </div>
-      <div className="glass absolute right-3 top-3 z-[800] flex flex-col overflow-hidden rounded-xl lg:bottom-9 lg:right-4 lg:top-auto">
+      <div className="map-zoom glass absolute right-3 top-3 z-[800] flex flex-col overflow-hidden rounded-xl lg:bottom-9 lg:right-4 lg:top-auto">
         <button type="button" title="拡大" aria-label="拡大" onClick={() => mapRef.current?.zoomIn()} className={CTRL}>
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />

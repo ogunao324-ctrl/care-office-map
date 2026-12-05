@@ -26,6 +26,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ALERT_CATEGORIES, ALERT_RADIUS_KM, DEFAULT_RADIUS, GAP_RADIUS_KM, MAX_KM, RADII } from "@/config";
 import {
   computeGap,
@@ -166,6 +167,14 @@ function scrollListTop(sec: HTMLElement | null | undefined) {
   else sec.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
+type MapSize = "s" | "m" | "l";
+const MAP_SIZE_KEY = "care-office-map:mapsize";
+const MAP_SIZES: { v: MapSize; label: string }[] = [
+  { v: "s", label: "小" },
+  { v: "m", label: "中" },
+  { v: "l", label: "大" },
+];
+
 /** 記録の画面・月ごとの記録の画面を開いたときに積む履歴の印 */
 type PageState = { careRecord?: boolean; careLog?: boolean } | null;
 
@@ -177,11 +186,52 @@ export function OfficeMapApp() {
   const [extraOpen, setExtraOpen] = useState(false);
   /** 「さがす」以外のタブで、スマホでは検索窓を畳んでおき、虫めがねを押したときだけ出す */
   const [searchOpen, setSearchOpen] = useState(false);
+  /** 地図の高さ（スマホ・iPad の縦向きで、上を固定しているとき）。端末に覚える */
+  const [mapSize, setMapSize] = useState<MapSize>("m");
+  useEffect(() => {
+    const v = localStorage.getItem(MAP_SIZE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 端末に覚えた値は読み込んだあとにしか分からない
+    if (v === "s" || v === "m" || v === "l") setMapSize(v);
+  }, []);
+  const changeMapSize = (v: MapSize) => {
+    setMapSize(v);
+    localStorage.setItem(MAP_SIZE_KEY, v);
+  };
+  /** 画面の下に出す短い知らせ */
+  const [toast, setToast] = useState<{ msg: string; key: number } | null>(null);
+  const notify = useCallback((msg: string) => setToast({ msg, key: Date.now() }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+  /** 一覧を下まで見たときに出す「先頭へ」 */
+  const [farDown, setFarDown] = useState(false);
+  const onListScroll = (e: React.UIEvent<HTMLElement>) => {
+    const far = e.currentTarget.scrollTop > 900;
+    if (far !== farDown) setFarDown(far);
+  };
+  const toTop = () => {
+    rootRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    rootRef.current?.querySelector(".pin-list")?.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const { panelRef, barRef, insets } = useMapInsets();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // 事業所をさがす
   const [query, setQuery] = useState("");
+  /** 検索窓を出しているか（「さがす」で言葉が入っているときは畳まない） */
+  const searchShown = searchOpen || (mode === "list" && !!query);
+  const toggleSearch = () => {
+    if (searchShown) {
+      setSearchOpen(false);
+      if (mode === "list") setQuery("");
+      return;
+    }
+    // iPhone はタップの中で focus しないとキーボードが出ないので、先に描いてからすぐ focus する
+    flushSync(() => setSearchOpen(true));
+    rootRef.current?.querySelector<HTMLInputElement>("[data-search] input[type=search]")?.focus();
+  };
   const [cats, setCats] = useState<Record<CategoryId, boolean>>(ALL_ON);
   const [radius, setRadius] = useState<number>(DEFAULT_RADIUS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -334,8 +384,8 @@ export function OfficeMapApp() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const salesApi: SalesApi = useMemo(
-    () => ({ ...salesStore, byOffice: salesByOffice, today, openRecord }),
-    [salesStore, salesByOffice, today, openRecord],
+    () => ({ ...salesStore, byOffice: salesByOffice, today, openRecord, notify }),
+    [salesStore, salesByOffice, today, openRecord, notify],
   );
   const boardOffices = useMemo(
     () => (mode === "sales" ? salesOffices(rows, (id) => salesByOffice.has(id), salesTarget, radius) : []),
@@ -775,7 +825,7 @@ export function OfficeMapApp() {
 
   return (
     <SalesContext.Provider value={salesApi}>
-    <div ref={rootRef} className="pin-root relative h-full overflow-y-auto overscroll-contain lg:overflow-visible">
+    <div ref={rootRef} onScroll={onListScroll} className="pin-root relative h-full overflow-y-auto overscroll-contain lg:overflow-visible">
       {/* スマホで地図の外に見える背景（PCでは地図が全面に敷かれるので出さない） */}
       <div className="aurora lg:hidden" aria-hidden="true" />
       <div className="pin-col mx-auto flex min-h-full max-w-[1400px] flex-col gap-2.5 px-4 pt-2.5 lg:h-full lg:max-w-none lg:p-0">
@@ -797,24 +847,33 @@ export function OfficeMapApp() {
                 つむぐ<span className="text-grad">営業マップ</span>
               </h1>
             </div>
-            {mode === "list" ? (
-              <a href="#about-data" className="chip shrink-0 py-1.5 text-xs font-bold text-ink">
+            {mode === "list" && (
+              <a href="#about-data" className="chip hidden shrink-0 py-1.5 text-xs font-bold text-ink lg:inline-flex">
                 データについて
               </a>
-            ) : (
-              <button
-                type="button"
-                aria-expanded={searchOpen}
-                onClick={() => setSearchOpen((v) => !v)}
-                className={`chip shrink-0 py-1.5 text-xs font-bold lg:hidden ${searchOpen ? "chip-on" : "text-ink"}`}
-              >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" />
-                </svg>
-                事業所を探す
-              </button>
             )}
+            {/* スマホ・iPad（縦）は検索窓を畳んでおき、押したときだけ出す（一覧の場所を広く取るため。2026-12-05、ユーザーの指示） */}
+            <button
+              type="button"
+              aria-expanded={searchShown}
+              onClick={toggleSearch}
+              className={`chip shrink-0 gap-1.5 px-3.5 py-2 text-[13px] font-bold lg:hidden ${searchShown ? "chip-on" : "text-ink"}`}
+            >
+              {searchShown ? (
+                <>
+                  <span aria-hidden="true" className="text-base leading-none">×</span>
+                  閉じる
+                </>
+              ) : (
+                <>
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                  {mode === "list" ? "検索" : "事業所を探す"}
+                </>
+              )}
+            </button>
           </header>
 
           <div className="order-2 grid gap-1.5">
@@ -861,11 +920,16 @@ export function OfficeMapApp() {
                     {m.label.replace("|", "")}
                   </button>
                 ))}
+              {mode === "list" && (
+                <a href="#about-data" className="ml-auto underline-offset-2 hover:text-accent hover:underline lg:hidden">
+                  データについて
+                </a>
+              )}
             </div>
           </div>
 
           {mode === "list" ? (
-            <label className="field order-3 flex items-center gap-2 px-3">
+            <label data-search="" className={`field order-3 items-center gap-2 px-3 ${searchShown ? "flex" : "hidden"} lg:flex`}>
               {searchIcon}
               <input
                 type="search"
@@ -892,13 +956,14 @@ export function OfficeMapApp() {
               )}
             </label>
           ) : (
-            <div className={`order-3 ${searchOpen ? "" : "hidden"} lg:block`}>
-              <SearchJump rows={rows} onPick={openOffice} autoFocus={searchOpen} />
+            <div data-search="" className={`order-3 ${searchOpen ? "" : "hidden"} lg:block`}>
+              <SearchJump rows={rows} onPick={openOffice} />
             </div>
           )}
 
 
           <section
+            onScroll={onListScroll}
             className="pin-list thin-scroll order-7 scroll-mt-[calc(max(14rem,36dvh)+0.5rem)] pb-6 lg:min-h-0 lg:flex-1 lg:scroll-mt-0 lg:overflow-y-auto lg:pb-4 lg:-mx-4 lg:px-4"
             aria-label={modeName(mode)}
           >
@@ -1218,7 +1283,7 @@ export function OfficeMapApp() {
           )}
         </div>
 
-        <div className="pin-map sticky top-0 z-30 order-6 -mx-4 h-[max(14rem,36dvh)] shrink-0 bg-paper px-4 pb-2 pt-1 lg:absolute lg:inset-0 lg:z-0 lg:mx-0 lg:h-auto lg:bg-transparent lg:p-0">
+        <div className={`pin-map map-${mapSize} sticky top-0 z-30 order-6 -mx-4 h-[max(14rem,36dvh)] shrink-0 bg-paper px-4 pb-2 pt-1 lg:absolute lg:inset-0 lg:z-0 lg:mx-0 lg:h-auto lg:bg-transparent lg:p-0`}>
           <div className="relative h-full">
           {center ? (
             <OfficeMap
@@ -1251,10 +1316,49 @@ export function OfficeMapApp() {
           ) : (
             <div className={`shimmer h-full w-full ${MAP_FRAME}`} />
           )}
+          {/* 地図の高さ（スマホ・iPad の縦向きで上を固定しているときだけ出す。端末に覚える） */}
+          <div
+            className="pin-handle absolute right-3 top-3 z-[1000] items-center rounded-full border border-white/10 bg-[#0b141b]/85 p-0.5 text-[11px] text-muted shadow-[var(--shadow-card)] backdrop-blur-md"
+            role="group"
+            aria-label="地図の大きさ"
+          >
+            <span className="px-1.5">地図</span>
+            {MAP_SIZES.map((m) => (
+              <button
+                key={m.v}
+                type="button"
+                aria-pressed={mapSize === m.v}
+                onClick={() => changeMapSize(m.v)}
+                className={`min-w-8 rounded-full px-2 py-1 font-bold transition-colors ${mapSize === m.v ? "bg-accent/25 text-accent" : "hover:text-ink"}`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           </div>
         </div>
       </div>
     </div>
+    {farDown && (
+      <button
+        type="button"
+        onClick={toTop}
+        aria-label="一覧の先頭へ"
+        className="glass fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 grid h-12 w-12 place-items-center rounded-full text-lg font-bold text-accent shadow-[var(--shadow-card)] lg:left-[400px] lg:right-auto"
+      >
+        ↑
+      </button>
+    )}
+    {toast && (
+      <div
+        key={toast.key}
+        role="status"
+        className="rise pointer-events-none fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-[3200] mx-auto w-max max-w-[90vw] rounded-full border border-accent/40 bg-[#0b141b]/95 px-5 py-2.5 text-[14px] font-bold text-ink shadow-[var(--shadow-card)] backdrop-blur-md"
+      >
+        <span className="mr-1.5 text-accent">✓</span>
+        {toast.msg}
+      </div>
+    )}
     {logOpen && (
       <LogPage
         rows={rows}

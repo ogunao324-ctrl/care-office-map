@@ -40,6 +40,8 @@ export type SalesApi = {
   reload: () => void;
   /** 記録の画面（全画面）を開く */
   openRecord: (req: RecordRequest) => void;
+  /** 画面の下に短い知らせを出す（「記録しました」など） */
+  notify: (msg: string) => void;
 };
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
