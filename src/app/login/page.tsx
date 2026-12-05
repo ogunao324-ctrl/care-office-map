@@ -6,7 +6,7 @@ import { safeNext } from "@/lib/auth";
  * JavaScript を使わない普通のフォームで /api/login へ送る。
  */
 
-export const metadata: Metadata = { title: "ログイン｜花見川 事業所マップ" };
+export const metadata: Metadata = { title: "ログイン｜つむぐ営業マップ" };
 
 const ERRORS: Record<string, string> = {
   wrong: "パスワードが違います。",
@@ -31,7 +31,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </svg>
           </span>
           <h1 className="text-[17px] font-bold leading-tight tracking-wide">
-            花見川 <span className="text-grad">事業所マップ</span>
+            つむぐ<span className="text-grad">営業マップ</span>
           </h1>
         </div>
         <p className="text-[13px] leading-relaxed text-muted">営業担当の共通のパスワードを入れてください。一度入れると、この端末では30日間そのまま使えます。</p>

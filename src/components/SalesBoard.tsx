@@ -3,14 +3,14 @@
 /**
  * 「営業」タブ：ケアマネ（居宅介護支援）・相談員（相談支援）への営業を、全員の記録から見渡す
  *
- *  - 上の数字：まだ営業に行っていない／営業に行った／今月の記録
- *  - 一覧の見方：まだ → 行った → 全部 → 記録の流れ（全員の記録を新しい順）
+ *  - 上の数字：まだ行っていない／行ったが不在／挨拶できた／今月の記録
+ *  - 一覧の見方：まだ → 不在 → 挨拶できた → 全部 → 記録の流れ（全員の記録を新しい順）
  *    （予定日・しばらく連絡なし は使わない。行ったか・まだか だけ分かればよい。2026-12-05、ユーザーの指示）
  *  - 各行から、その場で記録を付ける・詳細を開く・電話
  *  - 印を付けた所を、自社から近い順の道順（Googleマップ）で開く・名前と住所の一覧をコピー・まとめて記録
  *  - 記録を CSV（Excel）で書き出す
  *
- * 行ったは、距離の絞り込みに関係なく、記録のある事業所を全部出す（遠くの記録を見落とさないため）。
+ * 不在・挨拶できたは、距離の絞り込みに関係なく、記録のある事業所を全部出す（遠くの記録を見落とさないため）。
  * まだ・全部は、選んだ距離の中の、選んだ種類（居宅介護支援・相談支援）だけ。
  */
 
@@ -37,7 +37,7 @@ import { peopleOf, SalesForm, SalesLine, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
 
-export type SalesView = "never" | "visited" | "all" | "log";
+export type SalesView = "never" | "absent" | "met" | "all" | "log";
 export type SalesTargetCat = "both" | "cm" | "cs";
 
 export const SALES_TARGETS: { value: SalesTargetCat; label: string }[] = [
@@ -113,10 +113,11 @@ export function SalesBoard({
 
   const lists = useMemo(() => {
     const s = (o: Row) => byOffice?.get(o.id);
-    const visited = base.filter((o) => statusById.get(o.id) === "visited").sort(near);
+    const absent = base.filter((o) => statusById.get(o.id) === "absent").sort(near);
+    const met = base.filter((o) => statusById.get(o.id) === "met").sort(near);
     const never = base.filter((o) => !s(o)?.lastContact && inScope(o)).sort(near);
     const all = base.filter(inScope).sort(near);
-    return { never, visited, all };
+    return { never, absent, met, all };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, byOffice, statusById, target, radiusKm]);
 
@@ -166,7 +167,8 @@ export function SalesBoard({
 
   const tiles: { view: SalesView; label: string; n: number; color: string }[] = [
     { view: "never", label: STATUS_INFO.never.label, n: lists.never.length, color: STATUS_INFO.never.color },
-    { view: "visited", label: STATUS_INFO.visited.label, n: lists.visited.length, color: STATUS_INFO.visited.color },
+    { view: "absent", label: STATUS_INFO.absent.label, n: lists.absent.length, color: STATUS_INFO.absent.color },
+    { view: "met", label: STATUS_INFO.met.label, n: lists.met.length, color: STATUS_INFO.met.color },
     { view: "log", label: `${Number(month.slice(5))}月の記録`, n: monthRecords.length, color: "#2ef2d0" },
   ];
 
@@ -174,7 +176,8 @@ export function SalesBoard({
   const current = view === "log" ? [] : listOf[view];
   const emptyText: Record<SalesView, string> = {
     never: "この範囲の事業所には、全部営業に行っています。距離を広げてみてください。",
-    visited: "まだ営業の記録がありません。「＋ 記録」から始めてください。",
+    absent: "不在のままの事業所はありません。",
+    met: "まだ担当者に挨拶できた事業所はありません。「＋ 記録」から始めてください。",
     all: "この範囲に事業所がありません。距離を広げてみてください。",
     log: "まだ記録がありません。事業所の「記録を付ける」から始めてください。",
   };
@@ -191,7 +194,7 @@ export function SalesBoard({
         </Note>
       )}
 
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-2">
         {tiles.map((t) => (
           <button
             key={t.view}
@@ -215,7 +218,8 @@ export function SalesBoard({
         label="一覧"
         options={[
           { value: "never" as SalesView, label: `まだ（${lists.never.length}）` },
-          { value: "visited" as SalesView, label: `行った（${lists.visited.length}）` },
+          { value: "absent" as SalesView, label: `不在（${lists.absent.length}）` },
+          { value: "met" as SalesView, label: `挨拶できた（${lists.met.length}）` },
           { value: "all" as SalesView, label: `全部（${lists.all.length}）` },
           { value: "log" as SalesView, label: "記録の流れ" },
         ]}
@@ -369,7 +373,7 @@ export function SalesBoard({
           ))}
         </p>
         <p className="leading-relaxed">
-          地図の点の色は、その事業所に営業に行ったか・まだかです。記録は営業担当の全員で共有しています（5分おきと、画面に戻ったときに、ほかの人の書き込みを確かめます）。
+          地図の点の色は、その事業所に営業に行ったか・まだかです（不在だけの所は黄色。あとで会えたら緑になります）。記録は営業担当の全員で共有しています（5分おきと、画面に戻ったときに、ほかの人の書き込みを確かめます）。
           利用者の氏名など、個人が分かることは書かないでください。
         </p>
         <div className="flex flex-wrap gap-1.5">

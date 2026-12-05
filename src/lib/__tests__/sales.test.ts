@@ -154,9 +154,23 @@ test("事業所ごとのまとめと状態", () => {
     ["5"],
   );
 
-  assert.equal(statusOf(a), "visited");
-  assert.equal(statusOf(byOffice.get("b")), "visited");
+  assert.equal(statusOf(a), "met");
+  assert.equal(statusOf(byOffice.get("b")), "met");
   assert.equal(statusOf(undefined), "never");
+  // 不在だけなら黄、あとで会えたら緑
+  const absentOnly = summarize([rec({ id: "x1", nos: ["1270100001"], date: "2026-12-01", kind: "visit", absent: true })], offices).byOffice;
+  const [ao] = [...absentOnly.values()];
+  assert.equal(statusOf(ao), "absent");
+  const later = summarize(
+    [
+      rec({ id: "x1", nos: ["1270100001"], date: "2026-12-01", kind: "visit", absent: true }),
+      rec({ id: "x2", nos: ["1270100001"], date: "2026-12-08", kind: "visit" }),
+    ],
+    offices,
+  ).byOffice;
+  const [lo] = [...later.values()];
+  assert.equal(statusOf(lo), "met");
+  assert.equal(lo.lastMet, "2026-12-08");
 });
 
 test("CSV（Excel の数式にならない・区切りを含む値）", () => {

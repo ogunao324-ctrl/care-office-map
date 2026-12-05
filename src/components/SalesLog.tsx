@@ -237,6 +237,7 @@ export function SalesLine({ s, today }: { s: OfficeSales | undefined; today: str
         </span>
       )}
       <span>{s.records.length}回</span>
+      {!s.lastMet && s.lastContact && <span className="font-bold text-[#facc15]">まだ会えていない</span>}
     </span>
   );
 }

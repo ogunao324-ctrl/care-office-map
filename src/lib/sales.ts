@@ -185,6 +185,8 @@ export type OfficeSales = {
   lastKind?: SalesKind;
   /** 最後に訪問した日 */
   lastVisit?: string;
+  /** 最後に担当者に会えた日（不在だった記録・紹介を受けた記録は数えない） */
+  lastMet?: string;
   /** 次の予定日（いちばん新しい記録に書かれたもの） */
   next?: string;
   /** 紹介を受けた回数 */
@@ -225,6 +227,7 @@ export function summarize<T extends OfficeLike>(
       lastContact: contact?.date,
       lastKind: contact?.kind,
       lastVisit: list.find((r) => r.kind === "visit")?.date,
+      lastMet: list.find((r) => r.kind !== "referral" && !r.absent)?.date,
       next: list[0].next,
       referrals: list.filter((r) => r.kind === "referral").length,
     };
@@ -277,17 +280,22 @@ export function relDay(iso: string, today: string): string {
 // ---------- 状態（地図の色・一覧の札） ----------
 
 /**
- * 営業に行ったか・まだか の2つだけ（予定日・しばらく連絡なし は使わない。2026-12-05、ユーザーの指示）
+ * 営業に行ったか・まだか（予定日・しばらく連絡なし は使わない。2026-12-05、ユーザーの指示）
+ *  - met    … 担当者に一度でも挨拶できた（緑）
+ *  - absent … 行ったが、どの回も不在だった（黄）。あとで会えたら met になる
+ *  - never  … まだ行っていない（灰）
  */
-export type SalesStatus = "visited" | "never";
+export type SalesStatus = "met" | "absent" | "never";
 
 export const STATUS_INFO: Record<SalesStatus, { label: string; color: string }> = {
-  visited: { label: "営業に行った", color: "#22c55e" },
+  met: { label: "挨拶できた", color: "#22c55e" },
+  absent: { label: "行ったが不在", color: "#facc15" },
   never: { label: "まだ行っていない", color: "#94a3b8" },
 };
 
 export function statusOf(s: OfficeSales | undefined): SalesStatus {
-  return s?.lastContact ? "visited" : "never";
+  if (s?.lastMet) return "met";
+  return s?.lastContact ? "absent" : "never";
 }
 
 // ---------- CSV ----------

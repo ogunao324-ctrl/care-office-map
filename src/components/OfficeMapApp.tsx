@@ -753,10 +753,10 @@ export function OfficeMapApp() {
               <div className="min-w-0">
                 <p className="hud-label hidden items-center gap-1.5 overflow-hidden whitespace-nowrap text-accent lg:flex">
                   <span className="live-dot" aria-hidden="true" />
-                  Hanamigawa <span className="text-accent-2">{"//"}</span> Care Map
+                  Tsumugu <span className="text-accent-2">{"//"}</span> Sales Map
                 </p>
                 <h1 className="mt-1 text-[17px] font-bold leading-tight tracking-wide">
-                  花見川 <span className="text-grad">事業所マップ</span>
+                  つむぐ<span className="text-grad">営業マップ</span>
                 </h1>
                 <p className="truncate text-[11px] text-muted">{subline}</p>
               </div>
