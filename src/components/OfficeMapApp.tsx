@@ -21,7 +21,7 @@
  *  - areas.json   … 国勢調査の人口（scripts/update-population.ts）。「需要と競合」を開いたときに読む
  *  - history.json … 過去の公表データ（scripts/update-history.ts）。お知らせに使うので最初に裏で読む
  *  - details.json … 公表ページの詳細（scripts/update-details.ts）。詳細欄・体制比較・営業先で使うので裏で読む
- * 営業の記録だけはサーバー（/api/sales、保存先は Upstash Redis）から読み書きする（useSales.ts）。
+ * 営業の記録だけはサーバー（/api/sales、保存先は Redis）から読み書きする（useSales.ts）。
  */
 
 import dynamic from "next/dynamic";

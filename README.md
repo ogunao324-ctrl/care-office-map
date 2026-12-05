@@ -53,7 +53,7 @@
 | `src/components/SalesPanel.tsx` / `src/lib/route.ts` | 営業先のおすすめ・道順 |
 | `src/components/SalesBoard.tsx` / `SalesLog.tsx` / `useSales.ts` | 「営業」タブ・記録の入力欄・記録の読み書き |
 | `src/lib/sales.ts` | 営業の記録の形・確かめ・事業所との結び付け・状態・CSV |
-| `src/app/api/sales/route.ts` / `src/lib/server/store.ts` | 記録の API と保存先（Upstash Redis。手元では `.data/sales.json`） |
+| `src/app/api/sales/route.ts` / `src/lib/server/store.ts` | 記録の API と保存先（Redis。手元では `.data/sales.json`） |
 | `src/proxy.ts` / `src/lib/auth.ts` / `src/app/login/` / `src/app/api/login`・`logout` | ログイン（共通パスワード） |
 | `src/lib/mesh.ts` | 地域メッシュ番号 ⇔ 緯度経度 |
 | `scripts/update-population.ts` | 国勢調査の人口 → `public/data/areas.json`（ファイルが無いときだけ作る） |
@@ -66,9 +66,10 @@
 
 最初に1回だけ、Vercel のこのプロジェクトで次を行う。
 
-1. **記録の保存先を作る**：Storage → Create Database（または Marketplace）→ **Upstash（Redis）** を選び、無料プランで作ってこのプロジェクトにつなぐ。
-   `KV_REST_API_URL` と `KV_REST_API_TOKEN` が環境変数に自動で入る（`UPSTASH_REDIS_REST_URL`／`UPSTASH_REDIS_REST_TOKEN` でもよい）。
-   リージョンは東京（ap-northeast-1）を選ぶと速い
+1. **記録の保存先を作る**：Storage → Create Database（または Marketplace）→ Redis を作ってこのプロジェクトにつなぐ（Production と Preview）。
+   どちらの種類でも動く：
+   - Redis 社の「Redis」（今の本番。2026-12-05 に `redis-aero-river` を作成）：つなぐときの接頭辞（Prefix）を `KV` にすると `KV_URL` が入る（`REDIS_URL` でもよい）
+   - Upstash：`KV_REST_API_URL` と `KV_REST_API_TOKEN`（または `UPSTASH_REDIS_REST_URL`／`UPSTASH_REDIS_REST_TOKEN`）が入る
 2. **パスワードを決める**：Settings → Environment Variables に `APP_PASSWORD`（営業担当で共有する合言葉）を入れる。
    あわせて `AUTH_SECRET`（長いでたらめな文字列。無くても動く）も入れておくとよい
 3. Deployments から **Redeploy**（環境変数は次のデプロイから効く）

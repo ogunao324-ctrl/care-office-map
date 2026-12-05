@@ -2,10 +2,11 @@
  * 営業の記録の保存先（サーバー側だけで使う）
  *
  * Vercel のサーバーは書いたファイルを残せないので、記録は外の保存先に置く。
- * - 本番：Upstash Redis（Vercel の Storage → Marketplace から足すと、接続先の環境変数が自動で入る）。
- *   追加の npm パッケージは使わず、REST API を fetch で直接呼ぶ。
- *   環境変数は KV_REST_API_URL / KV_REST_API_TOKEN（Vercel 経由で足したとき）か
- *   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN（Upstash で直接作ったとき）のどちらでもよい。
+ * - 本番：Redis（Vercel の Storage → Marketplace から足すと、接続先の環境変数が自動で入る）。2通りに対応する：
+ *   - Upstash：REST API を fetch で直接呼ぶ。環境変数は KV_REST_API_URL / KV_REST_API_TOKEN か
+ *     UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN
+ *   - Redis 社の Redis（Redis Cloud）など、接続先が redis:// の URL 1つのもの：npm の redis でつなぐ。
+ *     環境変数は KV_URL か REDIS_URL（2026-12-05、本番は Vercel の「Redis」を接頭辞 KV でつないだので KV_URL）
  * - 手元（Vercel の外）で接続先が無いとき：.data/sales.json に書く（動作確認用。.gitignore 済み）
  * - Vercel の上で接続先が無いとき：保存できない（StoreNotConfigured）。画面に設定の案内を出す
  *
@@ -17,6 +18,7 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { createClient } from "redis";
 import type { SalesRecord } from "@/lib/sales";
 
 const RECORDS_KEY = "sales:records";
@@ -24,19 +26,46 @@ const VERSION_KEY = "sales:version";
 
 export class StoreNotConfigured extends Error {
   constructor() {
-    super("記録の保存先（Upstash Redis）が設定されていません");
+    super("記録の保存先（Redis）が設定されていません");
   }
 }
 
-type Redis = { url: string; token: string };
+type Redis = { kind: "rest"; url: string; token: string } | { kind: "tcp"; url: string };
 
 function redisFromEnv(): Redis | null {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url: url.replace(/\/+$/, ""), token } : null;
+  if (url && token) return { kind: "rest", url: url.replace(/\/+$/, ""), token };
+  const tcp = process.env.KV_URL || process.env.REDIS_URL;
+  return tcp && /^rediss?:\/\//.test(tcp) ? { kind: "tcp", url: tcp } : null;
+}
+
+// redis:// の接続は、同じサーバーの続けての呼び出しで使い回す（毎回つなぎ直すと遅い）
+type TcpClient = ReturnType<typeof createClient>;
+let tcpClient: Promise<TcpClient> | null = null;
+
+function tcpConnect(url: string): Promise<TcpClient> {
+  if (!tcpClient) {
+    const c = createClient({ url, RESP: 2, socket: { connectTimeout: 5000, reconnectStrategy: false } });
+    c.on("error", () => {
+      // 切れたら次の呼び出しでつなぎ直す（ここで投げるとサーバーごと落ちる）
+      tcpClient = null;
+    });
+    tcpClient = c.connect().catch((e) => {
+      tcpClient = null;
+      throw e;
+    }) as Promise<TcpClient>;
+  }
+  return tcpClient;
 }
 
 async function redis(r: Redis, commands: (string | number)[][]): Promise<unknown[]> {
+  if (r.kind === "tcp") {
+    const c = await tcpConnect(r.url);
+    const out: unknown[] = [];
+    for (const cmd of commands) out.push(await c.sendCommand(cmd.map(String)));
+    return out;
+  }
   const res = await fetch(`${r.url}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${r.token}`, "Content-Type": "application/json" },
@@ -91,11 +120,12 @@ export async function snapshot(since?: number): Promise<{ version: number; recor
   const [v] = (await redis(b.r, [["GET", VERSION_KEY]])) as [string | null];
   const version = Number(v ?? 0) || 0;
   if (version === since) return { version };
-  const [flat] = (await redis(b.r, [["HGETALL", RECORDS_KEY]])) as [string[] | null];
+  const [raw] = await redis(b.r, [["HGETALL", RECORDS_KEY]]);
+  const values = hashValues(raw);
   const records: SalesRecord[] = [];
-  for (let i = 1; i < (flat?.length ?? 0); i += 2) {
+  for (const v of values) {
     try {
-      records.push(JSON.parse(flat![i]) as SalesRecord);
+      records.push(JSON.parse(v) as SalesRecord);
     } catch {
       // 壊れた1件は飛ばす（ほかの記録は出す）
     }
@@ -103,11 +133,19 @@ export async function snapshot(since?: number): Promise<{ version: number; recor
   return { version, records };
 }
 
+/** HGETALL の答え（[欄, 値, 欄, 値…] か、欄 → 値の入れ物）から値だけを取り出す */
+function hashValues(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.filter((_, i) => i % 2 === 1).map(String);
+  if (raw instanceof Map) return [...raw.values()].map(String);
+  if (raw && typeof raw === "object") return Object.values(raw).map(String);
+  return [];
+}
+
 export async function getRecord(id: string): Promise<SalesRecord | null> {
   const b = backend();
   if (b.kind === "file") return (await readFile()).records[id] ?? null;
   const [v] = (await redis(b.r, [["HGET", RECORDS_KEY, id]])) as [string | null];
-  return v ? (JSON.parse(v) as SalesRecord) : null;
+  return v ? (JSON.parse(String(v)) as SalesRecord) : null;
 }
 
 /** 書いて、進めたあとの版の番号を返す */

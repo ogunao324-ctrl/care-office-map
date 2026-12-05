@@ -23,6 +23,6 @@
 - **アプリ全体がログイン必須**（営業担当で共有する1つのパスワード `APP_PASSWORD`。個人ごとのアカウントは作らない。
   2026-12-04、ユーザーの指示）。新しいページ・API・`public/` のファイルも `src/proxy.ts` で守られる前提で作り、API の中でも `isLoggedIn` で確かめる。
   Supabase は使わない（ユーザーの指示）。
-- 営業の記録は Upstash Redis（`src/lib/server/store.ts`）に置き、全員で共有する。ケアマネ・相談員の名前などの個人情報なので、
+- 営業の記録は Redis（`src/lib/server/store.ts`。本番は Vercel の Storage の「Redis」`redis-aero-river`、環境変数 `KV_URL`。Upstash の REST でも動く）に置き、全員で共有する。ケアマネ・相談員の名前などの個人情報なので、
   リポジトリ・ログ・チャットに中身を出さない。記録と事業所は事業所番号で結び付ける（`offices.json` の `o0` などの id は取り直しで変わるので使わない）。
 - 出すのは `npm test`・型チェック・ビルドが通ったものだけ。
