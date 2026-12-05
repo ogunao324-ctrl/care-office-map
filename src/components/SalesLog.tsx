@@ -171,9 +171,6 @@ export function SalesForm({
           placeholder={people.length ? "ほかの担当者（名前。複数なら「、」で区切る）" : "ケアマネ・相談員の名前（複数なら「、」で区切る）"}
           className={INPUT}
         />
-        <Check checked={absent} onChange={setAbsent}>
-          不在のため担当者に会えなかった
-        </Check>
       </div>
 
       <div className="grid gap-1.5">
@@ -187,6 +184,10 @@ export function SalesForm({
         </div>
         <input value={handedText} onChange={(e) => setHandedText(e.target.value)} maxLength={200} placeholder="その他（チラシ・料金表など）" className={INPUT} />
       </div>
+
+      <Check checked={absent} onChange={setAbsent}>
+        不在のため担当者に会えなかった
+      </Check>
 
       <div className="grid gap-1.5">
         <span className={label}>記録（反応・聞いた話）</span>
