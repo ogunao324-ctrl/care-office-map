@@ -13,7 +13,7 @@ import { digitsOnly, formatDistance } from "@/lib/offices";
 import { fmtDay, officeNos, splitList, statusOf, type OfficeSales } from "@/lib/sales";
 import type { Row } from "./OfficeList";
 import { SalesForm, SalesLine, StatusBadge } from "./SalesLog";
-import { ACT } from "./ui";
+import { ACT, NavLink } from "./ui";
 import type { RecordRequest } from "./useSales";
 
 export function RecordPage({
@@ -62,11 +62,14 @@ export function RecordPage({
                 {office.address}
                 {office.distance != null && <span className="ml-1.5 tabular-nums">（自社から{formatDistance(office.distance)}）</span>}
               </p>
-              {office.tel && (
-                <a href={`tel:${digitsOnly(office.tel)}`} className="justify-self-start text-[13px] text-accent underline underline-offset-2">
-                  TEL {office.tel}
-                </a>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <NavLink o={office} />
+                {office.tel && (
+                  <a href={`tel:${digitsOnly(office.tel)}`} className={ACT}>
+                    電話 {office.tel}
+                  </a>
+                )}
+              </div>
             </>
           )}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">

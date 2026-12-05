@@ -10,7 +10,7 @@ import { categoryColor, digitsOnly, formatDistance, kaigoPageUrl, WAM_SEARCH_URL
 import { officeNos, statusOf } from "@/lib/sales";
 import { DetailFacts } from "./DetailFacts";
 import { SalesLine, SalesLog, StatusBadge } from "./SalesLog";
-import { ACT, ACT_MAIN, ServiceChip } from "./ui";
+import { ACT, ACT_MAIN, NavLink, ServiceChip } from "./ui";
 import { useSales } from "./useSales";
 
 /** 範囲内での順位（「さがす」の詳細に出す）。体制比較と同じ数え方 */
@@ -132,7 +132,8 @@ function OfficeDetail({
       <div className="flex flex-wrap gap-1.5">
         {o.lat != null && o.lng != null && (
           <>
-            <a className={`${act} ${ACT_MAIN}`} target="_blank" rel="noopener" href={`https://www.google.com/maps/search/?api=1&query=${o.lat}%2C${o.lng}`}>
+            {!o.self && <NavLink o={o} />}
+            <a className={`${act} ${o.self ? ACT_MAIN : ""}`} target="_blank" rel="noopener" href={`https://www.google.com/maps/search/?api=1&query=${o.lat}%2C${o.lng}`}>
               Googleマップ
             </a>
             {center && !o.self && (

@@ -37,3 +37,14 @@ export function routeUrl(origin: LatLng, stops: LatLng[], returnHome: boolean): 
   if (ways.length) q.set("waypoints", ways.map(ll).join("|"));
   return `https://www.google.com/maps/dir/?${q.toString()}`;
 }
+
+/**
+ * 今いる所から、その事業所までの Googleマップのナビ（車）の URL。
+ * 出発地は入れない（入れないと端末の今いる所から始まる）。dir_action=navigate でナビをすぐ始める。
+ * iPhone・iPad・Android では、Googleマップのアプリが入っていればアプリで開く。
+ */
+export function navUrl(o: { lat: number | null; lng: number | null; address?: string }): string {
+  const destination = o.lat != null && o.lng != null ? ll({ lat: o.lat, lng: o.lng }) : (o.address ?? "");
+  const q = new URLSearchParams({ api: "1", destination, travelmode: "driving", dir_action: "navigate" });
+  return `https://www.google.com/maps/dir/?${q.toString()}`;
+}

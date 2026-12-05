@@ -26,7 +26,7 @@ import {
 } from "@/lib/sales";
 import type { Row } from "./OfficeList";
 import { peopleOf, SalesLine, StatusBadge } from "./SalesLog";
-import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
+import { ACT, ACT_MAIN, NavLink, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
 
 export type SalesView = "never" | "absent" | "met" | "all";
@@ -79,6 +79,7 @@ export function SalesBoard({
   onFocus,
   onOpenOffice,
   onOpenLog,
+  onShare,
 }: {
   rows: Row[];
   target: SalesTargetCat;
@@ -90,6 +91,8 @@ export function SalesBoard({
   onOpenOffice: (id: string) => void;
   /** 月ごとの記録の画面を開く */
   onOpenLog: () => void;
+  /** アプリを共有（QRコード）を開く */
+  onShare: () => void;
 }) {
   const sales = useSales();
   const [shown, setShown] = useState(SHOW);
@@ -248,6 +251,7 @@ export function SalesBoard({
                       >
                         ＋ 記録
                       </button>
+                      <NavLink o={o} className="py-1 text-xs" />
                       {o.tel && (
                         <a className={`${ACT} py-1 text-xs`} href={`tel:${digitsOnly(o.tel)}`}>
                           電話
@@ -289,6 +293,9 @@ export function SalesBoard({
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={ACT} onClick={() => exportCsv()} disabled={!sales.records?.length}>
             記録を CSV（Excel）で書き出す
+          </button>
+          <button type="button" className={ACT} onClick={onShare}>
+            アプリを共有（QRコード）
           </button>
           <form method="post" action="/api/logout">
             <button type="submit" className={ACT}>

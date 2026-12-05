@@ -66,11 +66,12 @@ import { SearchJump } from "./SearchJump";
 import { SalesPanel, sortSales, type SalesItem, type SalesSort } from "./SalesPanel";
 import { downloadCsv, SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
 import { LogPage } from "./LogPage";
+import { ShareApp } from "./ShareApp";
 import { SalesLog } from "./SalesLog";
 import { SalesContext, useSalesStore, type RecordRequest, type SalesApi } from "./useSales";
 import { RecordPage } from "./RecordPage";
 import { TrendPanel } from "./TrendPanel";
-import { lighten, Note, PickChips } from "./ui";
+import { ACT, lighten, NavLink, Note, PickChips } from "./ui";
 
 const OfficeMap = dynamic(() => import("./OfficeMap").then((m) => m.OfficeMap), {
   ssr: false,
@@ -283,6 +284,8 @@ export function OfficeMapApp() {
   const [recordReq, setRecordReq] = useState<RecordRequest | null>(null);
   /** 月ごとの記録の画面を開いているか */
   const [logOpen, setLogOpen] = useState(false);
+  /** アプリを共有（QRコード）の画面 */
+  const [shareOpen, setShareOpen] = useState(false);
   const [boardHi, setBoardHi] = useState<string | null>(null);
   /** 地図の点を押して選んだ事業所（「営業」の上に記録の欄を出す） */
   const [boardPick, setBoardPick] = useState<string | null>(null);
@@ -847,11 +850,26 @@ export function OfficeMapApp() {
                 つむぐ<span className="text-grad">営業マップ</span>
               </h1>
             </div>
+            <div className="flex shrink-0 items-center gap-1.5">
             {mode === "list" && (
               <a href="#about-data" className="chip hidden shrink-0 py-1.5 text-xs font-bold text-ink lg:inline-flex">
                 データについて
               </a>
             )}
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label="アプリを共有（QRコード）"
+              title="アプリを共有（QRコード）"
+              className="chip shrink-0 px-2.5 py-2 text-ink"
+            >
+              <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" />
+              </svg>
+            </button>
             {/* スマホ・iPad（縦）は検索窓を畳んでおき、押したときだけ出す（一覧の場所を広く取るため。2026-12-05、ユーザーの指示） */}
             <button
               type="button"
@@ -870,10 +888,11 @@ export function OfficeMapApp() {
                     <circle cx="11" cy="11" r="7" />
                     <path d="m20 20-3.5-3.5" />
                   </svg>
-                  {mode === "list" ? "検索" : "事業所を探す"}
+                  検索
                 </>
               )}
             </button>
+            </div>
           </header>
 
           <div className="order-2 grid gap-1.5">
@@ -1053,6 +1072,7 @@ export function OfficeMapApp() {
                   }}
                   onOpenOffice={openOffice}
                   onOpenLog={openLog}
+                  onShare={() => setShareOpen(true)}
                 />
               </>
             )}
@@ -1359,6 +1379,7 @@ export function OfficeMapApp() {
         {toast.msg}
       </div>
     )}
+    {shareOpen && <ShareApp onClose={() => setShareOpen(false)} />}
     {logOpen && (
       <LogPage
         rows={rows}
@@ -1390,6 +1411,14 @@ function PickedOffice({ office: o, onClose, onOpenOffice }: { office: Row; onClo
         <button type="button" onClick={onClose} aria-label="閉じる" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/8 text-muted hover:bg-ink/15">
           ×
         </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <NavLink o={o} />
+        {o.tel && (
+          <a className={ACT} href={`tel:${digitsOnly(o.tel)}`}>
+            電話
+          </a>
+        )}
       </div>
       <SalesLog key={o.id} officeId={o.id} target={{ name: o.name, nos: officeNos(o) }} />
       <button type="button" onClick={() => onOpenOffice(o.id)} className="text-left text-xs text-accent underline underline-offset-2">

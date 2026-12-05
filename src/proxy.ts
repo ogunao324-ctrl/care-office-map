@@ -37,7 +37,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Next の部品（JS・CSS・書体）とアイコンはログイン前の画面でも要るので外す
-    "/((?!_next/static|_next/image|favicon\\.ico|icon|apple-icon).*)",
+    // Next の部品（JS・CSS・書体）・アイコン（/icon.png・/icons/・/apple-icon.png）・アプリの情報（manifest）は
+    // ログイン前の画面やホーム画面に置くときにも要るので外す（どれもデータは入っていない）
+    "/((?!_next/static|_next/image|favicon\\.ico|icon|apple-icon|manifest\\.webmanifest$).*)",
   ],
 };

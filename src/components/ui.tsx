@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { categoryColor, categoryOf } from "@/lib/offices";
+import { navUrl } from "@/lib/route";
 
 /** 詳細の中のボタン（リンク）の見た目 */
 export const ACT =
@@ -71,4 +72,17 @@ export function PickChips<T extends string | number>({
 
 export function fmtInt(n: number): string {
   return Math.round(n).toLocaleString("ja-JP");
+}
+
+/** Googleマップのナビ（今いる所から、その事業所まで・車）。押すと Googleマップ（アプリがあればアプリ）が開く */
+export function NavLink({ o, className = "" }: { o: { lat: number | null; lng: number | null; address?: string }; className?: string }) {
+  if (o.lat == null && !o.address) return null;
+  return (
+    <a className={`${ACT} border-[#4285f4]/50 bg-[#4285f4]/15 ${className}`} target="_blank" rel="noopener" href={navUrl(o)}>
+      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#8ab4f8]" fill="currentColor" aria-hidden="true">
+        <path d="M21.7 11.3 12.7 2.3a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4ZM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5L14 14.5Z" />
+      </svg>
+      ナビ
+    </a>
+  );
 }
