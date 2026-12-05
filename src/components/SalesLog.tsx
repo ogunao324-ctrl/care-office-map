@@ -142,6 +142,18 @@ export function SalesForm({
       </div>
 
       <div className="grid gap-1.5">
+        <span className={label}>記録した人</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {sales.byNames.slice(0, 6).map((n) => (
+            <button key={n} type="button" className={`chip ${by === n ? "chip-on" : ""}`} onClick={() => setBy(n)}>
+              {n}
+            </button>
+          ))}
+          <input value={by} onChange={(e) => setBy(e.target.value)} maxLength={40} required placeholder="自分の名前" className={`${FIELD} w-40`} />
+        </div>
+      </div>
+
+      <div className="grid gap-1.5">
         <span className={label}>挨拶した担当者</span>
         {people.length > 0 && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1.5">
@@ -160,7 +172,7 @@ export function SalesForm({
           className={INPUT}
         />
         <Check checked={absent} onChange={setAbsent}>
-          担当者に会えなかった（不在・物だけ置いてきた）
+          不在のため担当者に会えなかった
         </Check>
       </div>
 
@@ -186,18 +198,6 @@ export function SalesForm({
           placeholder="例：火曜午前の身体介護を探している。月末に空き状況をFAXしてほしいとのこと（利用者の氏名は書かない）"
           className={`${INPUT} resize-y`}
         />
-      </div>
-
-      <div className="grid gap-1.5">
-        <span className={label}>記録した人</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {sales.byNames.slice(0, 6).map((n) => (
-            <button key={n} type="button" className={`chip ${by === n ? "chip-on" : ""}`} onClick={() => setBy(n)}>
-              {n}
-            </button>
-          ))}
-          <input value={by} onChange={(e) => setBy(e.target.value)} maxLength={40} required placeholder="自分の名前" className={`${FIELD} w-40`} />
-        </div>
       </div>
 
       {err && <p role="alert" className="rounded-lg bg-[#f43f5e]/15 px-2.5 py-1.5 text-xs font-bold">{err}</p>}

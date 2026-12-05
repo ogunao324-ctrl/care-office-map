@@ -32,7 +32,8 @@ export const MAX_KM = 10;
 
 /** 画面の距離の選択肢（km） */
 export const RADII = [1, 2, 3, 5, 10] as const;
-export const DEFAULT_RADIUS = 3;
+/** 2026-12-05 に 3km から 5km へ（ユーザーの指示） */
+export const DEFAULT_RADIUS = 5;
 
 /** 需要と競合：各マスの中心から何 km 以内の人口と事業所を数えるか */
 export const GAP_RADIUS_KM = 2;

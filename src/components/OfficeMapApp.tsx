@@ -75,19 +75,25 @@ const OfficeMap = dynamic(() => import("./OfficeMap").then((m) => m.OfficeMap), 
 });
 
 const PAGE = 150;
-const RADIUS_KEY = "care-office-map:radius";
+/** 初期値を5kmに変えたとき（2026-12-05）に名前を変えて、前の選択を一度だけ忘れる */
+const RADIUS_KEY = "care-office-map:radius2";
 const ALL_ON: Record<CategoryId, boolean> = categoryRecord(true);
 
 type Mode = "list" | "sales" | "gap" | "trend" | "corp" | "compete";
-/** 「|」はスマホで2行に折れるときの区切り */
-const MODES: { id: Mode; label: string }[] = [
-  { id: "list", label: "さがす" },
-  { id: "sales", label: "営業" },
+/**
+ * 大きなタブは「さがす」「営業マップ」の2つだけ。ほかの分析はほとんど使わないので
+ * 「その他の分析」に畳む（2026-12-05、ユーザーの指示）。「|」は2行に折れるときの区切り
+ */
+const MODES: { id: Mode; label: string; main?: boolean }[] = [
+  { id: "list", label: "さがす", main: true },
+  { id: "sales", label: "営業マップ", main: true },
   { id: "gap", label: "需要と|競合" },
   { id: "trend", label: "競合の|動き" },
   { id: "corp", label: "法人の|勢力" },
   { id: "compete", label: "体制|比較" },
 ];
+const MAIN_MODES = MODES.filter((m) => m.main);
+const EXTRA_MODES = MODES.filter((m) => !m.main);
 const modeName = (m: Mode) => MODES.find((x) => x.id === m)?.label.replace("|", "") ?? "";
 
 /** 需要と競合で選んだサービスが足りないとき、紹介をもらいに行く先（営業先）の種類 */
@@ -150,7 +156,9 @@ async function getJson<T>(url: string): Promise<T> {
 export function OfficeMapApp() {
   const [data, setData] = useState<OfficeData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("list");
+  // 開いたときは営業マップ（2026-12-05、ユーザーの指示）
+  const [mode, setMode] = useState<Mode>("sales");
+  const [extraOpen, setExtraOpen] = useState(false);
   /** 「さがす」以外のタブで、スマホでは検索窓を畳んでおき、虫めがねを押したときだけ出す */
   const [searchOpen, setSearchOpen] = useState(false);
   const { panelRef, barRef, insets } = useMapInsets();
@@ -728,7 +736,8 @@ export function OfficeMapApp() {
       <path d="m20 20-3.5-3.5" />
     </svg>
   );
-  const modeIndex = Math.max(0, MODES.findIndex((m) => m.id === mode));
+  const modeIndex = MAIN_MODES.findIndex((m) => m.id === mode);
+  const extraMode = modeIndex < 0;
 
   return (
     <SalesContext.Provider value={salesApi}>
@@ -781,28 +790,52 @@ export function OfficeMapApp() {
             )}
           </header>
 
-          <nav
-            className="glass relative order-2 grid grid-cols-6 rounded-[0.9rem] p-[3px] text-[13px] font-bold leading-tight shadow-[var(--shadow-card)]"
-            aria-label="見方"
-          >
-            <span className="tab-pill" aria-hidden="true" style={{ "--tab": modeIndex, "--tabs": MODES.length } as React.CSSProperties} />
-            {MODES.map((m) => (
+          <div className="order-2 grid gap-1.5">
+            <nav
+              className="glass relative grid grid-cols-2 rounded-[0.9rem] p-[3px] text-[15px] font-bold leading-tight shadow-[var(--shadow-card)]"
+              aria-label="見方"
+            >
+              <span
+                className={`tab-pill ${extraMode ? "opacity-0" : ""}`}
+                aria-hidden="true"
+                style={{ "--tab": Math.max(0, modeIndex), "--tabs": MAIN_MODES.length } as React.CSSProperties}
+              />
+              {MAIN_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={mode === m.id}
+                  onClick={() => changeMode(m.id)}
+                  className={`relative z-10 rounded-[0.65rem] px-2 py-2.5 transition-colors duration-300 ${mode === m.id ? "text-on-grad" : "text-ink/70 hover:text-accent"}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </nav>
+            {/* ほとんど使わない分析は小さく畳んでおく */}
+            <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-muted">
               <button
-                key={m.id}
                 type="button"
-                aria-pressed={mode === m.id}
-                onClick={() => changeMode(m.id)}
-                className={`relative z-10 break-keep rounded-[0.65rem] px-1 py-1.5 transition-colors duration-300 ${mode === m.id ? "text-on-grad" : "text-ink/70 hover:text-accent"}`}
+                aria-expanded={extraOpen || extraMode}
+                onClick={() => setExtraOpen((v) => !v)}
+                className="underline-offset-2 hover:text-accent hover:underline"
               >
-                {/* どのタブも同じ高さの2行に揃える */}
-                <span className="flex min-h-[2.5em] flex-col items-center justify-center">
-                  {m.label.split("|").map((part) => (
-                    <span key={part}>{part}</span>
-                  ))}
-                </span>
+                その他の分析 {extraOpen || extraMode ? "▴" : "▾"}
               </button>
-            ))}
-          </nav>
+              {(extraOpen || extraMode) &&
+                EXTRA_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={mode === m.id}
+                    onClick={() => changeMode(m.id)}
+                    className={`chip px-2 py-0.5 text-[11px] ${mode === m.id ? "chip-on" : ""}`}
+                  >
+                    {m.label.replace("|", "")}
+                  </button>
+                ))}
+            </div>
+          </div>
 
           {mode === "list" ? (
             <label className="field order-3 flex items-center gap-2 px-3">
