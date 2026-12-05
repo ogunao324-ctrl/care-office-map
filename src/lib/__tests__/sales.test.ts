@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkPassword, createSession, safeNext, verifySession } from "../auth";
+import { redisFromEnv } from "../server/store";
 import {
   addDays,
   daysBetween,
@@ -12,6 +13,9 @@ import {
   isDate,
   matchOffice,
   sanitizeInput,
+  splitList,
+  joinList,
+  HANDED_PRESETS,
   statusOf,
   summarize,
   toCsv,
@@ -70,6 +74,37 @@ test("受け取った値の確かめ", () => {
   const long = sanitizeInput({ nos: ["1270100001"], officeName: "A", date: "2026-12-04", kind: "tel", note: "あ".repeat(3000) });
   assert.ok(long.ok && long.value.note?.length === 2000);
   assert.equal(sanitizeInput(null).ok, false);
+
+  // 時刻・不在
+  const t = sanitizeInput({ nos: ["1270100001"], officeName: "A", date: "2026-12-04", kind: "visit", time: "09:30", absent: true });
+  assert.ok(t.ok && t.value.time === "09:30" && t.value.absent === true);
+  const t2 = sanitizeInput({ nos: ["1270100001"], officeName: "A", date: "2026-12-04", kind: "visit", time: "", absent: "yes" });
+  assert.ok(t2.ok && t2.value.time === undefined && t2.value.absent === undefined);
+  assert.match(bad({ time: "25:00" }) ?? "", /時刻/);
+  assert.match(bad({ time: "9:30" }) ?? "", /時刻/);
+});
+
+test("担当者・渡した物の並び（「、」で区切って持つ）", () => {
+  assert.deepEqual(splitList("山田、 佐藤,鈴木，山田"), ["山田", "佐藤", "鈴木"]);
+  assert.deepEqual(splitList(undefined), []);
+  assert.equal(joinList(["名刺", " パンフレット ", "", "名刺"]), "名刺、パンフレット");
+  assert.ok(HANDED_PRESETS.includes("菓子折り"));
+});
+
+test("記録の保存先を環境変数から見つける", () => {
+  assert.equal(redisFromEnv({}), null);
+  assert.deepEqual(redisFromEnv({ KV_URL: "rediss://default:x@h:6379" }), { kind: "tcp", url: "rediss://default:x@h:6379" });
+  // Vercel の Storage で前置きを付けて繋いだとき（名前が KV_URL ではない）
+  assert.deepEqual(redisFromEnv({ STORAGE_URL: "https://example.com", KV_STORE_REDIS_URL: "redis://h:1" }), { kind: "tcp", url: "redis://h:1" });
+  assert.deepEqual(redisFromEnv({ DATABASE_URL: "postgres://x", MY_URL: "redis://h:2" }), { kind: "tcp", url: "redis://h:2" });
+  assert.deepEqual(redisFromEnv({ ABC_KV_REST_API_URL: "https://x.upstash.io/", ABC_KV_REST_API_TOKEN: "t", KV_URL: "redis://h:3" }), {
+    kind: "rest",
+    url: "https://x.upstash.io",
+    token: "t",
+  });
+  // トークンの無い REST・http の REST は使わない
+  assert.equal(redisFromEnv({ KV_REST_API_URL: "https://x" }), null);
+  assert.equal(redisFromEnv({ KV_REST_API_URL: "http://x", KV_REST_API_TOKEN: "t" }), null);
 });
 
 test("記録 → 事業所（同じ番号が別々の事業所に付いているとき）", () => {
@@ -130,7 +165,7 @@ test("事業所ごとのまとめと状態", () => {
 test("CSV（Excel の数式にならない・区切りを含む値）", () => {
   const csv = toCsv([rec({ note: '=HYPERLINK("x")', person: "山田, 太郎", createdAt: "2026-12-04T06:30:00.000Z" })], () => ({ tel: "043-000-0000" }));
   const [head, line] = csv.split("\r\n");
-  assert.ok(head.startsWith("日付,方法,事業所名"));
+  assert.ok(head.startsWith("日付,時刻,方法,事業所名"));
   assert.ok(line.includes('"山田, 太郎"'));
   assert.ok(line.includes(`"'=HYPERLINK(""x"")"`));
   assert.ok(line.includes(",043-000-0000,"));

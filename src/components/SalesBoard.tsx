@@ -20,9 +20,11 @@ import {
   daysBetween,
   fmtDay,
   kindLabel,
+  newestFirst,
   officeNos,
   relDay,
   SALES_KINDS,
+  splitList,
   STATUS_INFO,
   statusOf,
   toCsv,
@@ -406,7 +408,7 @@ function LogList({ records, rows, today, onOpenOffice }: { records: SalesRecord[
   const [who, setWho] = useState("");
   const [shown, setShown] = useState(50);
   const sorted = useMemo(
-    () => [...records].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date))),
+    () => [...records].sort(newestFirst),
     [records],
   );
   const names = useMemo(() => [...new Set(records.map((r) => r.by).filter((x): x is string => !!x))], [records]);
@@ -429,9 +431,13 @@ function LogList({ records, rows, today, onOpenOffice }: { records: SalesRecord[
           return (
             <li key={r.id} className="card grid gap-0.5 border-l-2 px-3 py-2 text-[13px]" style={{ borderLeftColor: k?.color }}>
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <b className="tabular-nums">{fmtDay(r.date, today)}</b>
+                <b className="tabular-nums">
+                  {fmtDay(r.date, today)}
+                  {r.time && <span className="ml-1 font-normal text-muted">{r.time}</span>}
+                </b>
                 <span className="text-[11px] text-muted">{daysBetween(r.date, today) <= 7 ? relDay(r.date, today) : ""}</span>
                 <span className="text-xs font-bold" style={{ color: k?.color }}>{kindLabel(r.kind)}</span>
+                {r.absent && <span className="rounded bg-white/10 px-1 text-[11px] font-bold text-muted">不在</span>}
                 <span className="ml-auto text-[11px] text-muted">{r.by}</span>
               </div>
               {o ? (
@@ -444,8 +450,18 @@ function LogList({ records, rows, today, onOpenOffice }: { records: SalesRecord[
                   <span className="ml-1 text-[11px] font-normal text-muted">（今の公表データに見つからない事業所）</span>
                 </p>
               )}
-              {r.person && <p className="text-xs">{r.kind === "referral" ? "紹介者" : "会った人"}：{r.person}</p>}
-              {r.handed && <p className="text-xs text-muted">渡した物：{r.handed}</p>}
+              {r.person && (
+                <p className="text-xs">
+                  <span className="text-muted">{r.kind === "referral" ? "紹介者" : r.absent ? "会えなかった担当者" : "担当者"}：</span>
+                  {r.person}
+                </p>
+              )}
+              {r.handed && (
+                <p className="text-xs">
+                  <span className="text-muted">{r.kind === "visit" ? "渡した物" : "送った物"}：</span>
+                  {splitList(r.handed).join("・")}
+                </p>
+              )}
               {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
               {r.next && <p className="text-xs text-muted">次の予定：{fmtDay(r.next, today)}</p>}
             </li>

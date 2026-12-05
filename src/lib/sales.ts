@@ -31,8 +31,19 @@ export function kindLabel(k: SalesKind): string {
   return SALES_KINDS.find((x) => x.id === k)?.label ?? "その他";
 }
 
-/** 「渡した物・送った物」の候補（押すだけで入る。自由にも書ける） */
-export const HANDED_PRESETS = ["パンフレット", "空き状況", "名刺", "チラシ", "料金表"];
+/**
+ * 「渡した物・送った物」の候補（チェックを付けるだけで入る。ほかは自由に書ける）
+ * 2026-12-05、ユーザーの指定「名刺、パンフレット、空き状況の案内、菓子折り」
+ */
+export const HANDED_PRESETS = ["名刺", "パンフレット", "空き状況の案内", "菓子折り"];
+
+/** 読点・カンマ区切りの文字 ⇔ 一覧（渡した物・担当者） */
+export function splitList(s: string | undefined): string[] {
+  return [...new Set((s ?? "").split(/[、,，]/).map((x) => x.trim()).filter(Boolean))];
+}
+export function joinList(list: string[]): string {
+  return [...new Set(list.map((x) => x.trim()).filter(Boolean))].join("、");
+}
 
 export type SalesRecord = {
   id: string;
@@ -42,9 +53,13 @@ export type SalesRecord = {
   officeName: string;
   /** 連絡した日 YYYY-MM-DD */
   date: string;
+  /** 時刻 HH:MM（任意。ケアマネが事務所にいる時間帯を掴むため） */
+  time?: string;
   kind: SalesKind;
-  /** 会った人・話した人（ケアマネ・相談員の名前） */
+  /** 挨拶した担当者（ケアマネ・相談員の名前。複数なら読点区切り） */
   person?: string;
+  /** 担当者に会えなかった（不在で、物だけ置いてきた など） */
+  absent?: boolean;
   /** 渡した物・送った物（読点区切り） */
   handed?: string;
   /** 反応・メモ */
@@ -63,6 +78,7 @@ export type SalesInput = Omit<SalesRecord, "id" | "createdAt" | "updatedAt">;
 export const LIMITS = { name: 200, person: 100, handed: 200, note: 2000, by: 40, nos: 10 } as const;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function isDate(s: unknown): s is string {
   if (typeof s !== "string" || !DATE_RE.test(s)) return false;
@@ -95,7 +111,10 @@ export function sanitizeInput(body: unknown): { ok: true; value: SalesInput } | 
   const kind = SALES_KINDS.some((k) => k.id === b.kind) ? (b.kind as SalesKind) : null;
   if (!kind) return { ok: false, error: "方法が正しくありません" };
   if (b.next != null && b.next !== "" && !isDate(b.next)) return { ok: false, error: "次の予定日の形が正しくありません" };
+  if (b.time != null && b.time !== "" && !(typeof b.time === "string" && TIME_RE.test(b.time))) return { ok: false, error: "時刻の形が正しくありません" };
   const value: SalesInput = { nos, officeName, date: b.date, kind };
+  if (typeof b.time === "string" && b.time) value.time = b.time;
+  if (b.absent === true) value.absent = true;
   const person = text(b.person, LIMITS.person);
   const handed = text(b.handed, LIMITS.handed);
   const note = text(b.note, LIMITS.note);
@@ -174,7 +193,9 @@ export type OfficeSales = {
 
 /** 新しい順（日付 → 書いた時刻） */
 export function newestFirst(a: SalesRecord, b: SalesRecord): number {
-  return a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date);
+  if (a.date !== b.date) return b.date.localeCompare(a.date);
+  if ((a.time ?? "") !== (b.time ?? "")) return (b.time ?? "").localeCompare(a.time ?? "");
+  return b.createdAt.localeCompare(a.createdAt);
 }
 
 /** 記録を事業所ごとにまとめる。今のデータに見つからない記録は orphans に入れる */
@@ -287,19 +308,21 @@ function csvCell(v: string): string {
 
 /** 記録を CSV に（Excel で文字化けしないよう、先頭に BOM を付けるのは呼ぶ側） */
 export function toCsv(records: SalesRecord[], extra?: (r: SalesRecord) => { address?: string; tel?: string }): string {
-  const head = ["日付", "方法", "事業所名", "事業所番号", "住所", "電話", "会った人", "渡した物", "メモ", "次の予定日", "記録した人", "記録日時"];
+  const head = ["日付", "時刻", "方法", "事業所名", "事業所番号", "住所", "電話", "担当者", "不在", "渡した物", "メモ", "次の予定日", "記録した人", "記録日時"];
   const lines = [head.join(",")];
   for (const r of [...records].sort(newestFirst)) {
     const x = extra?.(r) ?? {};
     lines.push(
       [
         r.date,
+        r.time ?? "",
         kindLabel(r.kind),
         r.officeName,
         r.nos.join(" "),
         x.address ?? "",
         x.tel ?? "",
         r.person ?? "",
+        r.absent ? "不在" : "",
         r.handed ?? "",
         r.note ?? "",
         r.next ?? "",

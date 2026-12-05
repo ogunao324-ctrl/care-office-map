@@ -30,14 +30,31 @@ export class StoreNotConfigured extends Error {
   }
 }
 
-type Redis = { kind: "rest"; url: string; token: string } | { kind: "tcp"; url: string };
+export type Redis = { kind: "rest"; url: string; token: string } | { kind: "tcp"; url: string };
 
-function redisFromEnv(): Redis | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) return { kind: "rest", url: url.replace(/\/+$/, ""), token };
-  const tcp = process.env.KV_URL || process.env.REDIS_URL;
-  return tcp && /^rediss?:\/\//.test(tcp) ? { kind: "tcp", url: tcp } : null;
+/**
+ * 環境変数から接続先を探す。決まった名前（KV_REST_API_URL・KV_URL・REDIS_URL など）を先に見て、
+ * 無ければ名前の形と値で探す。Vercel でつなぐときに付けた接頭辞（Prefix）によって名前が変わるため
+ * （2026-12-05、本番は「KV_…URL」という省略表示の名前で入り、KV_URL では見つからなかった）。
+ */
+export function redisFromEnv(env: Record<string, string | undefined> = process.env): Redis | null {
+  const rest = (url?: string, token?: string): Redis | null =>
+    url && token && /^https:\/\//.test(url) ? { kind: "rest", url: url.replace(/\/+$/, ""), token } : null;
+  const known =
+    rest(env.KV_REST_API_URL, env.KV_REST_API_TOKEN) ?? rest(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN);
+  if (known) return known;
+  for (const [k, v] of Object.entries(env)) {
+    const m = /^(.*)REST_API_URL$/.exec(k);
+    const hit = m ? rest(v, env[`${m[1]}REST_API_TOKEN`]) : null;
+    if (hit) return hit;
+  }
+  const isTcp = (v?: string) => !!v && /^rediss?:\/\//.test(v);
+  for (const k of ["KV_URL", "REDIS_URL", "KV_REDIS_URL"]) if (isTcp(env[k])) return { kind: "tcp", url: env[k] as string };
+  // 名前に URL を含み、値が redis:// で始まるもの（KV_…URL・STORAGE_URL など）
+  const entry = Object.entries(env)
+    .filter(([k, v]) => /URL/.test(k) && isTcp(v))
+    .sort(([a], [b]) => Number(!/^KV_|REDIS/.test(a)) - Number(!/^KV_|REDIS/.test(b)))[0];
+  return entry ? { kind: "tcp", url: entry[1] as string } : null;
 }
 
 // redis:// の接続は、同じサーバーの続けての呼び出しで使い回す（毎回つなぎ直すと遅い）

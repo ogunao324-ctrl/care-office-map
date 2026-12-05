@@ -93,6 +93,7 @@ function OfficeDetail({
   rankFor?: RankFor;
   now: Date;
 }) {
+  const sales = useSales();
   const [copied, setCopied] = useState(false);
   const [nameCopied, setNameCopied] = useState(false);
   const hasShogai = o.categories.some((c) => c === "dv" || c === "cs");
@@ -154,7 +155,9 @@ function OfficeDetail({
           <button type="button" disabled className={`${act} cursor-not-allowed opacity-45`}>ホームページなし</button>
         )}
       </div>
-      {!o.self && <SalesLog officeId={o.id} target={{ name: o.name, nos: officeNos(o) }} />}
+      {!o.self && (o.categories.includes("cm") || o.categories.includes("cs") || !!sales?.byOffice.get(o.id)) && (
+        <SalesLog officeId={o.id} target={{ name: o.name, nos: officeNos(o) }} />
+      )}
       {(["110", "130"] as KaigoCode[]).map((code) => {
         const hit = detailOf(o, code, details?.details);
         if (!hit) return null;
