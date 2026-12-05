@@ -643,3 +643,40 @@ input[type="search"].has-custom-clear::-webkit-search-cancel-button {
     transition: none !important;
   }
 }
+
+/*
+ * スマホ・iPad（縦向き）：上（見出し・タブ・絞り込み・地図）は動かさず、下の事業所の一覧だけを動かす
+ * （2026-12-05、ユーザーの指示）。高さが足りない画面（横向きのスマホなど）では一覧が潰れるので、今までどおり画面ごと動かす。
+ * PC・iPad の横向き（幅 1024px 以上）は、左の欄の中だけが動く作りのまま。
+ */
+@media (max-width: 1023.98px) and (min-height: 560px) {
+  .pin-root {
+    overflow: hidden;
+  }
+  .pin-col {
+    height: 100%;
+    min-height: 0;
+  }
+  .pin-list {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-margin-top: 0;
+  }
+  /* 一覧の場所を残すため、地図は少し低くする */
+  .pin-map {
+    height: clamp(10rem, 30dvh, 22rem);
+  }
+  /* 一覧の上の「件数」は、一覧の中の一番上に貼り付ける */
+  .pin-sticky {
+    top: 0;
+  }
+}
+/* 縦の短いスマホ（iPhone SE・ブラウザのバーが出ているとき）は、地図をもう少し低く */
+@media (max-width: 1023.98px) and (min-height: 560px) and (max-height: 760px) {
+  .pin-map {
+    height: clamp(9rem, 25dvh, 22rem);
+  }
+}
