@@ -678,19 +678,6 @@ export function OfficeMapApp() {
   const hasData = (data?.offices.length ?? 0) > 0;
   const gapCatName = CATEGORIES.find((c) => c.id === gapCat)?.name ?? "";
 
-  const subline =
-    mode === "list"
-      ? `自社から${radius}km以内${data ? `・${visible.length.toLocaleString("ja-JP")}件` : ""}`
-      : mode === "sales"
-        ? "ケアマネ・相談員への営業（全員の記録を共有）"
-      : mode === "gap"
-        ? `${gapCatName}の足りなさ（${DEMAND_LABEL[base]}の人数に対して）`
-        : mode === "trend"
-          ? `自社から${radius}km以内で新しく載った／載らなくなった事業所`
-          : mode === "corp"
-            ? `自社から${radius}km以内の事業所を、法人ごとにまとめて`
-            : `自社から${radius}km以内の${compInfo.name}の職員・利用者・加算`;
-
   const radiusChips = (
     <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:overflow-visible lg:pb-0" role="group" aria-label="自社からの距離">
       <span className="shrink-0 pr-0.5 text-xs text-muted">距離</span>
@@ -759,16 +746,9 @@ export function OfficeMapApp() {
                   <circle cx="12" cy="10" r="2.4" fill="currentColor" stroke="none" />
                 </svg>
               </span>
-              <div className="min-w-0">
-                <p className="hud-label hidden items-center gap-1.5 overflow-hidden whitespace-nowrap text-accent lg:flex">
-                  <span className="live-dot" aria-hidden="true" />
-                  Tsumugu <span className="text-accent-2">{"//"}</span> Sales Map
-                </p>
-                <h1 className="mt-1 text-[17px] font-bold leading-tight tracking-wide">
-                  つむぐ<span className="text-grad">営業マップ</span>
-                </h1>
-                <p className="truncate text-[11px] text-muted">{subline}</p>
-              </div>
+              <h1 className="min-w-0 truncate text-[19px] font-bold leading-tight tracking-wide">
+                つむぐ<span className="text-grad">営業マップ</span>
+              </h1>
             </div>
             {mode === "list" ? (
               <a href="#about-data" className="chip shrink-0 py-1.5 text-xs font-bold text-ink">

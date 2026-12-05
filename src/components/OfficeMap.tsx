@@ -106,8 +106,9 @@ type Props = {
   className?: string;
 };
 
+/** 自社の印は「つむぐ」のアイコン（tsumugu-board の public/icons/tsumugu-512.png を丸く切り抜いたもの。2026-12-05、ユーザーの指示） */
 const SELF_ICON_HTML =
-  '<div class="pin"><i class="pulse"></i><i class="pulse late"></i><svg viewBox="0 0 28 28" aria-hidden="true"><defs><linearGradient id="self-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2ef2d0"></stop><stop offset="0.52" stop-color="#38bdf8"></stop><stop offset="1" stop-color="#8b7bff"></stop></linearGradient></defs><circle cx="14" cy="14" r="12" fill="url(#self-grad)" stroke="#03141a" stroke-width="2"></circle><path d="M8.5 14.5 14 9.5l5.5 5v5.5h-3.6v-3.8h-3.8V20H8.5z" fill="#03141a"></path></svg><span class="tag">自社</span></div>';
+  '<div class="pin"><i class="pulse"></i><i class="pulse late"></i><img src="/brand/tsumugu-self.png" alt="" width="38" height="38" draggable="false"><span class="tag">自社</span></div>';
 
 /** 拡大・縮小のボタン */
 const CTRL = "grid h-9 w-9 place-items-center text-ink transition-colors hover:bg-white/10 hover:text-accent";

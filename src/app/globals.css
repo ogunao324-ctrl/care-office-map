@@ -498,19 +498,19 @@ input[type="search"].has-custom-clear::-webkit-search-cancel-button {
   display: flex;
   align-items: center;
   gap: 4px;
-  transform: translate(-16px, -16px);
+  transform: translate(-19px, -19px);
 }
 /* 自社のまわりに広がる波紋 */
 .self-pin .pulse {
   position: absolute;
-  left: 16px;
-  top: 16px;
-  width: 32px;
-  height: 32px;
-  margin: -16px 0 0 -16px;
+  left: 19px;
+  top: 19px;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
   border-radius: 9999px;
-  border: 1.5px solid rgba(46, 242, 208, 0.9);
-  background: rgba(46, 242, 208, 0.18);
+  border: 1.5px solid rgba(232, 112, 90, 0.9);
+  background: rgba(232, 112, 90, 0.18);
   animation: pulse 2.6s var(--ease-out) infinite;
 }
 .self-pin .pulse.late {
@@ -526,11 +526,13 @@ input[type="search"].has-custom-clear::-webkit-search-cancel-button {
     opacity: 0;
   }
 }
-.self-pin svg {
+.self-pin img {
   position: relative;
-  width: 32px;
-  height: 32px;
-  filter: drop-shadow(0 0 8px rgba(46, 242, 208, 0.8));
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  user-select: none;
+  filter: drop-shadow(0 0 8px rgba(232, 112, 90, 0.7)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 .self-pin span.tag {
   position: relative;
