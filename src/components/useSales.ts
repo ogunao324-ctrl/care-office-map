@@ -4,14 +4,16 @@
  * 営業の記録を読み書きする（/api/sales）。画面のどこからでも使えるよう、Context で配る。
  *
  * 全員で共有しているので、ほかの人の書き込みも見えるように
- * 画面に戻ってきたとき（タブ・アプリの切り替え）と、開いている間は2分おきに読み直す。
+ * 画面に戻ってきたとき（タブ・アプリの切り替え）と、開いている間は5分おきに確かめる。
+ * 確かめるのは版の番号だけで、変わっていたときだけ記録を全部読み直す
+ * （Vercel・Upstash の使用量と通信量を抑えるため。2026-12-05、ユーザーの指示）。
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { OfficeSales, SalesInput, SalesRecord } from "@/lib/sales";
 
 const BY_KEY = "care-office-map:sales-by";
-const REFRESH_MS = 2 * 60_000;
+const REFRESH_MS = 5 * 60_000;
 
 export type SalesApi = {
   records: SalesRecord[] | null;
@@ -54,13 +56,18 @@ export function useSalesStore() {
   const [error, setError] = useState<string | null>(null);
   const [by, setByState] = useState("");
   const busy = useRef(false);
+  /** 手元の記録がどの版のものか（null はまだ読んでいない） */
+  const version = useRef<number | null>(null);
 
-  const load = useCallback(async () => {
+  /** full なら版に関係なく全部読み直す（「読み直す」ボタン） */
+  const load = useCallback(async (full = false) => {
     if (busy.current) return;
     busy.current = true;
     try {
-      const j = await call<{ records: SalesRecord[] }>("GET", "/api/sales");
-      setRecords(j.records);
+      const since = !full && version.current != null ? `?since=${version.current}` : "";
+      const j = await call<{ version: number; records?: SalesRecord[] }>("GET", `/api/sales${since}`);
+      if (j.records) setRecords(j.records);
+      version.current = j.version;
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -88,19 +95,30 @@ export function useSalesStore() {
     };
   }, [load]);
 
+  /**
+   * 自分で書いたあと：版がちょうど1つ進んだだけなら、手元の記録は最新なので版の番号だけ進める。
+   * 間にほかの人の書き込みがあれば、版の番号はそのままにして、次の確かめで全部読み直させる。
+   */
+  const wrote = (v: number) => {
+    if (version.current != null && v === version.current + 1) version.current = v;
+  };
+
   const add = useCallback(async (inputs: SalesInput[]) => {
-    const j = await call<{ records: SalesRecord[] }>("POST", "/api/sales", { records: inputs });
+    const j = await call<{ records: SalesRecord[]; version: number }>("POST", "/api/sales", { records: inputs });
     setRecords((cur) => [...(cur ?? []), ...j.records]);
+    wrote(j.version);
   }, []);
 
   const update = useCallback(async (id: string, input: SalesInput) => {
-    const j = await call<{ record: SalesRecord }>("PUT", "/api/sales", { ...input, id });
+    const j = await call<{ record: SalesRecord; version: number }>("PUT", "/api/sales", { ...input, id });
     setRecords((cur) => (cur ?? []).map((r) => (r.id === id ? j.record : r)));
+    wrote(j.version);
   }, []);
 
   const remove = useCallback(async (id: string) => {
-    await call("DELETE", `/api/sales?id=${encodeURIComponent(id)}`);
+    const j = await call<{ version: number }>("DELETE", `/api/sales?id=${encodeURIComponent(id)}`);
     setRecords((cur) => (cur ?? []).filter((r) => r.id !== id));
+    wrote(j.version);
   }, []);
 
   const setBy = useCallback((v: string) => {
@@ -118,7 +136,9 @@ export function useSalesStore() {
     return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
   }, [records]);
 
-  return { records, error, add, update, remove, by, setBy, byNames, reload: load };
+  const reload = useCallback(() => void load(true), [load]);
+
+  return { records, error, add, update, remove, by, setBy, byNames, reload };
 }
 
 export const SalesContext = createContext<SalesApi | null>(null);

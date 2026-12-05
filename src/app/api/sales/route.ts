@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sanitizeInput, type SalesRecord } from "@/lib/sales";
-import { deleteRecord, getRecord, listRecords, saveRecords, StoreNotConfigured } from "@/lib/server/store";
+import { deleteRecord, getRecord, saveRecords, snapshot, StoreNotConfigured } from "@/lib/server/store";
 import { isLoggedIn, sameOrigin } from "@/lib/server/request";
 
 /**
  * 営業の記録（全員で共有）
- *  GET    … 全部
+ *  GET    … 全部と版の番号。?since=版 を付けると、変わっていなければ版の番号だけ返す（記録は返さない）
  *  POST   … 足す。{ records: [...] } で何か所にもまとめて（FAX を一斉に送ったときなど）
  *  PUT    … 直す。{ id, ...中身 }
  *  DELETE … 消す。?id=…
@@ -35,7 +35,9 @@ export async function GET(req: NextRequest) {
   const g = await guard(req, false);
   if (g) return g;
   try {
-    return NextResponse.json({ records: await listRecords() }, { headers: { "Cache-Control": "no-store" } });
+    const raw = req.nextUrl.searchParams.get("since");
+    const since = raw != null && /^\d{1,15}$/.test(raw) ? Number(raw) : undefined;
+    return NextResponse.json(await snapshot(since), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return storeError(e);
   }
@@ -55,8 +57,8 @@ export async function POST(req: NextRequest) {
     out.push({ ...v.value, id: crypto.randomUUID(), createdAt: now, updatedAt: now });
   }
   try {
-    await saveRecords(out);
-    return NextResponse.json({ records: out });
+    const version = await saveRecords(out);
+    return NextResponse.json({ records: out, version });
   } catch (e) {
     return storeError(e);
   }
@@ -74,8 +76,8 @@ export async function PUT(req: NextRequest) {
     const cur = await getRecord(id);
     if (!cur) return fail("記録が見つかりません（ほかの人が消した可能性があります）", 404);
     const rec: SalesRecord = { ...v.value, id, createdAt: cur.createdAt, updatedAt: new Date().toISOString() };
-    await saveRecords([rec]);
-    return NextResponse.json({ record: rec });
+    const version = await saveRecords([rec]);
+    return NextResponse.json({ record: rec, version });
   } catch (e) {
     return storeError(e);
   }
@@ -87,8 +89,8 @@ export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/.test(id)) return fail("記録が見つかりません", 404);
   try {
-    await deleteRecord(id);
-    return NextResponse.json({ ok: true });
+    const version = await deleteRecord(id);
+    return NextResponse.json({ ok: true, version });
   } catch (e) {
     return storeError(e);
   }

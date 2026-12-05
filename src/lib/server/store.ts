@@ -11,6 +11,8 @@
  *
  * 形：記録は1つのハッシュ（sales:records）に「id → JSON」で入れる。
  * 1件ずつ別の欄なので、2人が同時に別の記録を書いても消し合わない。
+ * 書くたびに版の番号（sales:version）を1つ進める。画面は5分おきに版の番号だけを確かめ、
+ * 変わったときだけ記録を全部読み直す（Vercel・Upstash の使用量と通信量を抑えるため。2026-12-05、ユーザーの指示）。
  */
 
 import { promises as fs } from "node:fs";
@@ -18,6 +20,7 @@ import path from "node:path";
 import type { SalesRecord } from "@/lib/sales";
 
 const RECORDS_KEY = "sales:records";
+const VERSION_KEY = "sales:version";
 
 export class StoreNotConfigured extends Error {
   constructor() {
@@ -50,7 +53,7 @@ async function redis(r: Redis, commands: (string | number)[][]): Promise<unknown
 // ---------- 手元用のファイル ----------
 
 const FILE = path.join(process.cwd(), ".data", "sales.json");
-type FileData = { records: Record<string, SalesRecord>; fails: Record<string, { n: number; until: number }> };
+type FileData = { records: Record<string, SalesRecord>; version?: number; fails: Record<string, { n: number; until: number }> };
 
 async function readFile(): Promise<FileData> {
   try {
@@ -74,19 +77,30 @@ function backend(): { kind: "redis"; r: Redis } | { kind: "file" } {
 
 // ---------- 記録 ----------
 
-export async function listRecords(): Promise<SalesRecord[]> {
+/**
+ * 今の版の番号と記録。since（画面が持っている版）と同じなら記録は返さない（records が無い）。
+ * 版の番号を先に読むので、間に書き込みがあっても「古い番号＋新しい記録」になるだけで、次の確かめで読み直される。
+ */
+export async function snapshot(since?: number): Promise<{ version: number; records?: SalesRecord[] }> {
   const b = backend();
-  if (b.kind === "file") return Object.values((await readFile()).records);
+  if (b.kind === "file") {
+    const d = await readFile();
+    const version = d.version ?? 0;
+    return version === since ? { version } : { version, records: Object.values(d.records) };
+  }
+  const [v] = (await redis(b.r, [["GET", VERSION_KEY]])) as [string | null];
+  const version = Number(v ?? 0) || 0;
+  if (version === since) return { version };
   const [flat] = (await redis(b.r, [["HGETALL", RECORDS_KEY]])) as [string[] | null];
-  const out: SalesRecord[] = [];
+  const records: SalesRecord[] = [];
   for (let i = 1; i < (flat?.length ?? 0); i += 2) {
     try {
-      out.push(JSON.parse(flat![i]) as SalesRecord);
+      records.push(JSON.parse(flat![i]) as SalesRecord);
     } catch {
       // 壊れた1件は飛ばす（ほかの記録は出す）
     }
   }
-  return out;
+  return { version, records };
 }
 
 export async function getRecord(id: string): Promise<SalesRecord | null> {
@@ -96,27 +110,32 @@ export async function getRecord(id: string): Promise<SalesRecord | null> {
   return v ? (JSON.parse(v) as SalesRecord) : null;
 }
 
-export async function saveRecords(records: SalesRecord[]): Promise<void> {
-  if (!records.length) return;
+/** 書いて、進めたあとの版の番号を返す */
+export async function saveRecords(records: SalesRecord[]): Promise<number> {
   const b = backend();
   if (b.kind === "file") {
     const d = await readFile();
     for (const r of records) d.records[r.id] = r;
+    d.version = (d.version ?? 0) + 1;
     await writeFile(d);
-    return;
+    return d.version;
   }
-  await redis(b.r, [["HSET", RECORDS_KEY, ...records.flatMap((r) => [r.id, JSON.stringify(r)])]]);
+  const out = await redis(b.r, [["HSET", RECORDS_KEY, ...records.flatMap((r) => [r.id, JSON.stringify(r)])], ["INCR", VERSION_KEY]]);
+  return Number(out[1]);
 }
 
-export async function deleteRecord(id: string): Promise<void> {
+/** 消して、進めたあとの版の番号を返す */
+export async function deleteRecord(id: string): Promise<number> {
   const b = backend();
   if (b.kind === "file") {
     const d = await readFile();
     delete d.records[id];
+    d.version = (d.version ?? 0) + 1;
     await writeFile(d);
-    return;
+    return d.version;
   }
-  await redis(b.r, [["HDEL", RECORDS_KEY, id]]);
+  const out = await redis(b.r, [["HDEL", RECORDS_KEY, id], ["INCR", VERSION_KEY]]);
+  return Number(out[1]);
 }
 
 // ---------- ログインの失敗回数（総当たり対策） ----------
