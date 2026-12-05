@@ -281,14 +281,14 @@ export function relDay(iso: string, today: string): string {
 
 /**
  * 営業に行ったか・まだか（予定日・しばらく連絡なし は使わない。2026-12-05、ユーザーの指示）
- *  - met    … 担当者に一度でも挨拶できた（緑）
+ *  - met    … 営業を行った：担当者に一度でも会えた（緑。2026-12-05 に「挨拶できた」から改名）
  *  - absent … 行ったが、どの回も不在だった（黄）。あとで会えたら met になる
  *  - never  … まだ行っていない（灰）
  */
 export type SalesStatus = "met" | "absent" | "never";
 
 export const STATUS_INFO: Record<SalesStatus, { label: string; color: string }> = {
-  met: { label: "挨拶できた", color: "#22c55e" },
+  met: { label: "営業を行った", color: "#22c55e" },
   absent: { label: "行ったが不在", color: "#facc15" },
   never: { label: "まだ行っていない", color: "#94a3b8" },
 };
@@ -296,6 +296,54 @@ export const STATUS_INFO: Record<SalesStatus, { label: string; color: string }> 
 export function statusOf(s: OfficeSales | undefined): SalesStatus {
   if (s?.lastMet) return "met";
   return s?.lastContact ? "absent" : "never";
+}
+
+// ---------- 月ごとの記録 ----------
+
+/** "2026-12" を n か月ずらす */
+export function shiftMonth(ym: string, n: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+}
+
+/** "2026-12" → "2026年12月" */
+export function fmtMonth(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  return `${y}年${m}月`;
+}
+
+export type MonthSummary = {
+  /** 記録の数 */
+  count: number;
+  /** 回った事業所の数（事業所番号の先頭で数える） */
+  offices: number;
+  /** 担当者に会えた記録の数 */
+  met: number;
+  /** 不在だった記録の数 */
+  absent: number;
+  /** 渡した物ごとの数（多い順） */
+  handed: [string, number][];
+  /** 記録した人ごとの数（多い順） */
+  by: [string, number][];
+};
+
+const countDesc = (m: Map<string, number>): [string, number][] => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja"));
+
+export function monthSummary(records: SalesRecord[]): MonthSummary {
+  const handed = new Map<string, number>();
+  const by = new Map<string, number>();
+  const offices = new Set<string>();
+  let met = 0;
+  let absent = 0;
+  for (const r of records) {
+    offices.add(r.nos[0] ?? r.officeName);
+    if (r.absent) absent++;
+    else if (r.kind !== "referral") met++;
+    for (const h of splitList(r.handed)) handed.set(h, (handed.get(h) ?? 0) + 1);
+    if (r.by) by.set(r.by, (by.get(r.by) ?? 0) + 1);
+  }
+  return { count: records.length, offices: offices.size, met, absent, handed: countDesc(handed), by: countDesc(by) };
 }
 
 // ---------- CSV ----------

@@ -13,6 +13,9 @@ import {
   isDate,
   matchOffice,
   sanitizeInput,
+  shiftMonth,
+  fmtMonth,
+  monthSummary,
   splitList,
   joinList,
   HANDED_PRESETS,
@@ -215,4 +218,22 @@ test("ログイン後の戻り先は、このサイトの中だけ", () => {
   assert.equal(safeNext("https://evil.example"), "/");
   assert.equal(safeNext("/login"), "/");
   assert.equal(safeNext(null), "/");
+});
+
+test("月ごとの記録", () => {
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shiftMonth("2026-05", -13), "2025-04");
+  assert.equal(fmtMonth("2026-03"), "2026年3月");
+  const m = monthSummary([
+    rec({ id: "1", nos: ["1"], handed: "名刺、パンフレット", by: "小川" }),
+    rec({ id: "2", nos: ["1"], handed: "名刺", absent: true, by: "小川" }),
+    rec({ id: "3", nos: ["2"], by: "田中" }),
+  ]);
+  assert.equal(m.count, 3);
+  assert.equal(m.offices, 2);
+  assert.equal(m.met, 2);
+  assert.equal(m.absent, 1);
+  assert.deepEqual(m.handed, [["名刺", 2], ["パンフレット", 1]]);
+  assert.deepEqual(m.by, [["小川", 2], ["田中", 1]]);
 });
