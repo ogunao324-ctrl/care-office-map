@@ -156,7 +156,7 @@ export function SalesPanel({
                   <span className="whitespace-nowrap text-sm tabular-nums">{formatDistance(o.distance)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[34px] text-xs text-muted">
-                  {sales?.records && <StatusBadge status={statusOf(sales.byOffice.get(o.id), sales.today, sales.staleDays)} />}
+                  {sales?.records && <StatusBadge status={statusOf(sales.byOffice.get(o.id))} />}
                   <span className="break-words">{o.address}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pl-[34px]">

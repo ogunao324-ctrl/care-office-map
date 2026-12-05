@@ -66,7 +66,7 @@ export function OfficeRow({
         <span className="col-span-2 break-words text-xs text-muted">{o.address}</span>
         {s && sales && (
           <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-            <StatusBadge status={statusOf(s, sales.today, sales.staleDays)} />
+            <StatusBadge status={statusOf(s)} />
             <SalesLine s={s} today={sales.today} />
           </span>
         )}

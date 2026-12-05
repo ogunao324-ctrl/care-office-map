@@ -13,7 +13,6 @@ import {
   fmtDay,
   HANDED_PRESETS,
   joinList,
-  kindLabel,
   relDay,
   SALES_KINDS,
   splitList,
@@ -37,12 +36,12 @@ const INPUT = `${FIELD} w-full`;
 function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
     <label
-      className={`flex min-h-10 cursor-pointer select-none items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-bold transition-colors ${
+      className={`flex min-h-11 min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-xl border px-3 py-2 text-[14px] font-bold leading-snug transition-colors ${
         checked ? "border-accent/60 bg-accent/[0.12] text-ink" : "border-white/12 bg-white/[0.03] text-ink/80"
       }`}
     >
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-5 w-5 shrink-0 accent-[#2ef2d0]" />
-      {children}
+      <span className="min-w-0 break-keep">{children}</span>
     </label>
   );
 }
@@ -71,22 +70,18 @@ export function SalesForm({
   const initHanded = splitList(initial?.handed);
   const [date, setDate] = useState(initial?.date ?? today);
   const [time, setTime] = useState(initial?.time ?? (initial ? "" : nowTime()));
-  const [kind, setKind] = useState<SalesKind>(initial?.kind ?? (bulk ? "fax" : "visit"));
   const [persons, setPersons] = useState<string[]>(initPeople.filter((p) => people.includes(p)));
   const [personText, setPersonText] = useState(joinList(initPeople.filter((p) => !people.includes(p))));
   const [absent, setAbsent] = useState(!!initial?.absent);
   const [handed, setHanded] = useState<string[]>(initHanded.filter((h) => HANDED_PRESETS.includes(h)));
   const [handedText, setHandedText] = useState(joinList(initHanded.filter((h) => !HANDED_PRESETS.includes(h))));
   const [note, setNote] = useState(initial?.note ?? "");
-  const [next, setNext] = useState(initial?.next ?? "");
   const [by, setBy] = useState(initial?.by ?? sales?.by ?? "");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   if (!sales) return null;
   const toggle = (list: string[], v: string, on: boolean) => (on ? [...list.filter((x) => x !== v), v] : list.filter((x) => x !== v));
-  const visit = kind === "visit";
-  const referral = kind === "referral";
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,12 +94,14 @@ export function SalesForm({
     const base = {
       date,
       time,
-      kind,
+      // 方法は訪問だけ（2026-12-05、ユーザーの指示）。前に付けた訪問以外の記録は、直しても方法を変えない
+      kind: initial?.kind ?? ("visit" as SalesKind),
       person: joinList([...persons, ...splitList(personText)]),
-      absent: visit && absent,
-      handed: referral ? "" : joinList([...HANDED_PRESETS.filter((h) => handed.includes(h)), ...splitList(handedText)]),
+      absent,
+      handed: joinList([...HANDED_PRESETS.filter((h) => handed.includes(h)), ...splitList(handedText)]),
       note,
-      next,
+      // 次の予定は入力欄を外した。前の記録に入っていれば消さずに残す
+      next: initial?.next ?? "",
       by: by.trim(),
     };
     try {
@@ -122,11 +119,6 @@ export function SalesForm({
     }
   };
 
-  const nextPresets = [
-    { label: "1週間後", days: 7 },
-    { label: "2週間後", days: 14 },
-    { label: "1か月後", days: 30 },
-  ];
   const label = "text-xs font-bold text-muted";
 
   return (
@@ -150,20 +142,9 @@ export function SalesForm({
       </div>
 
       <div className="grid gap-1.5">
-        <span className={label}>方法</span>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="方法">
-          {SALES_KINDS.map((k) => (
-            <button key={k.id} type="button" aria-pressed={kind === k.id} onClick={() => setKind(k.id)} className={`chip ${kind === k.id ? "chip-on" : ""}`}>
-              {k.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid gap-1.5">
-        <span className={label}>{referral ? "紹介してくれた担当者" : visit ? "挨拶した担当者" : "話した担当者"}</span>
+        <span className={label}>挨拶した担当者</span>
         {people.length > 0 && (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1.5">
             {people.slice(0, 12).map((p) => (
               <Check key={p} checked={persons.includes(p)} onChange={(on) => setPersons((l) => toggle(l, p, on))}>
                 {p}
@@ -178,26 +159,22 @@ export function SalesForm({
           placeholder={people.length ? "ほかの担当者（名前。複数なら「、」で区切る）" : "ケアマネ・相談員の名前（複数なら「、」で区切る）"}
           className={INPUT}
         />
-        {visit && (
-          <Check checked={absent} onChange={setAbsent}>
-            担当者に会えなかった（不在・物だけ置いてきた）
-          </Check>
-        )}
+        <Check checked={absent} onChange={setAbsent}>
+          担当者に会えなかった（不在・物だけ置いてきた）
+        </Check>
       </div>
 
-      {!referral && (
-        <div className="grid gap-1.5">
-          <span className={label}>{visit ? "渡した物" : "送った物"}</span>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {HANDED_PRESETS.map((h) => (
-              <Check key={h} checked={handed.includes(h)} onChange={(on) => setHanded((l) => toggle(l, h, on))}>
-                {h}
-              </Check>
-            ))}
-          </div>
-          <input value={handedText} onChange={(e) => setHandedText(e.target.value)} maxLength={200} placeholder="その他（チラシ・料金表など）" className={INPUT} />
+      <div className="grid gap-1.5">
+        <span className={label}>渡した物</span>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1.5">
+          {HANDED_PRESETS.map((h) => (
+            <Check key={h} checked={handed.includes(h)} onChange={(on) => setHanded((l) => toggle(l, h, on))}>
+              {h}
+            </Check>
+          ))}
         </div>
-      )}
+        <input value={handedText} onChange={(e) => setHandedText(e.target.value)} maxLength={200} placeholder="その他（チラシ・料金表など）" className={INPUT} />
+      </div>
 
       <div className="grid gap-1.5">
         <span className={label}>記録（反応・聞いた話）</span>
@@ -206,30 +183,9 @@ export function SalesForm({
           onChange={(e) => setNote(e.target.value)}
           maxLength={2000}
           rows={4}
-          placeholder={
-            referral
-              ? "どんな方の紹介か（利用者の氏名は書かず、要介護度・地域・時間帯など）"
-              : "例：火曜午前の身体介護を探している。月末に空き状況をFAXしてほしいとのこと"
-          }
+          placeholder="例：火曜午前の身体介護を探している。月末に空き状況をFAXしてほしいとのこと（利用者の氏名は書かない）"
           className={`${INPUT} resize-y`}
         />
-      </div>
-
-      <div className="grid gap-1.5">
-        <span className={label}>次の予定</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <input type="date" value={next} min={date} onChange={(e) => setNext(e.target.value)} className={`${FIELD} w-44`} aria-label="次の予定日" />
-          {nextPresets.map((p) => (
-            <button key={p.label} type="button" className={`chip ${next === addDays(date, p.days) ? "chip-on" : ""}`} onClick={() => setNext(addDays(date, p.days))}>
-              {p.label}
-            </button>
-          ))}
-          {next && (
-            <button type="button" className="chip" onClick={() => setNext("")}>
-              なし
-            </button>
-          )}
-        </div>
       </div>
 
       <div className="grid gap-1.5">
@@ -270,22 +226,17 @@ export function StatusBadge({ status, className = "" }: { status: SalesStatus; c
   );
 }
 
-/** 一行の要約：「最後 11/20（訪問・14日前）／次 12/10」 */
+/** 一行の要約：「最後に行った日 11/20（14日前）・3回」 */
 export function SalesLine({ s, today }: { s: OfficeSales | undefined; today: string }) {
   if (!s) return <span>まだ記録がありません</span>;
   return (
     <span className="flex flex-wrap gap-x-2.5 gap-y-0.5">
       {s.lastContact && (
         <span>
-          最後 <b className="text-ink">{fmtDay(s.lastContact, today)}</b>（{kindLabel(s.lastKind ?? "other")}・{relDay(s.lastContact, today)}）
+          最後に行った日 <b className="text-ink">{fmtDay(s.lastContact, today)}</b>（{relDay(s.lastContact, today)}）
         </span>
       )}
-      {s.next && (
-        <span className={s.next <= today ? "font-bold text-[#fb7185]" : ""}>
-          次 <b className={s.next <= today ? "" : "text-ink"}>{fmtDay(s.next, today)}</b>（{relDay(s.next, today)}）
-        </span>
-      )}
-      {s.referrals > 0 && <span className="font-bold text-[#fbbf24]">紹介 {s.referrals}件</span>}
+      <span>{s.records.length}回</span>
     </span>
   );
 }
@@ -320,7 +271,7 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
           {fmtDay(r.date, today)}
           {r.time && <span className="ml-1 font-normal text-muted">{r.time}</span>}
         </b>
-        <span className="text-xs font-bold" style={{ color: kind?.color }}>{kind?.label}</span>
+        {r.kind !== "visit" && <span className="text-xs font-bold" style={{ color: kind?.color }}>{kind?.label}</span>}
         {r.absent && <span className="rounded bg-white/10 px-1 text-[11px] font-bold text-muted">不在</span>}
         <span className="ml-auto text-[11px] text-muted">{r.by}</span>
       </div>
@@ -341,7 +292,6 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
         </div>
       )}
       {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
-      {r.next && <p className="text-xs text-muted">次の予定：{fmtDay(r.next, today)}</p>}
       <div className="flex gap-3 text-[11px] text-muted">
         <button type="button" onClick={() => setEditing(true)} className="underline underline-offset-2">
           直す
@@ -362,7 +312,7 @@ export function SalesLog({ officeId, target, defaultOpen = false }: { officeId: 
   const s = sales?.byOffice.get(officeId);
   const people = useMemo(() => peopleOf(s), [s]);
   if (!sales) return null;
-  const status = statusOf(s, sales.today, sales.staleDays);
+  const status = statusOf(s);
   const list = s?.records ?? [];
   const shown = all ? list : list.slice(0, 3);
   return (

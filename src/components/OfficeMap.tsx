@@ -33,7 +33,8 @@ import { meshBounds, meshCodeAt } from "@/lib/mesh";
 import type { LatLng } from "@/lib/offices";
 
 type TileStyle = "white" | "pale" | "night";
-const TILE_KEY = "care-office-map:tile";
+/** 初期値を夜に変えたとき（2026-12-05）に名前を変えて、前の選択を一度だけ忘れる */
+const TILE_KEY = "care-office-map:tile2";
 
 const TILES: Record<TileStyle, { url: string; label: string; attribution: string; maxNativeZoom: number }> = {
   white: {
@@ -147,18 +148,18 @@ export function OfficeMap({
   const insetsRef = useRef(insets);
   const [ready, setReady] = useState(false);
   const [zoom, setZoom] = useState(14);
-  const [tileStyle, setTileStyle] = useState<TileStyle>("white");
+  const [tileStyle, setTileStyle] = useState<TileStyle>("night");
   const [view, setView] = useState<{ lat: number; lng: number } | null>(null);
   const ink = INK[tileStyle];
 
-  // 前に選んだ地図の種類（端末に保存。読めなくても白地図で動く）
+  // 前に選んだ地図の種類（端末に保存。読めなくても夜の地図で動く）
   useEffect(() => {
     try {
       const v = localStorage.getItem(TILE_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存値の読み出しは描画後にしかできない
       if (v === "white" || v === "pale" || v === "night") setTileStyle(v);
     } catch {
-      // 保存できない端末では毎回白地図
+      // 保存できない端末では毎回夜の地図
     }
   }, []);
   const chooseTile = (k: TileStyle) => {

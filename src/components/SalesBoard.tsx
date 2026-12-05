@@ -3,13 +3,14 @@
 /**
  * 「営業」タブ：ケアマネ（居宅介護支援）・相談員（相談支援）への営業を、全員の記録から見渡す
  *
- *  - 上の数字：予定日が来た／しばらく連絡なし／まだ連絡していない／今月の連絡・紹介
- *  - 一覧の見方：予定 → しばらく連絡なし → まだ → 全部 → 記録の流れ（全員の記録を新しい順）
+ *  - 上の数字：まだ営業に行っていない／営業に行った／今月の記録
+ *  - 一覧の見方：まだ → 行った → 全部 → 記録の流れ（全員の記録を新しい順）
+ *    （予定日・しばらく連絡なし は使わない。行ったか・まだか だけ分かればよい。2026-12-05、ユーザーの指示）
  *  - 各行から、その場で記録を付ける・詳細を開く・電話
  *  - 印を付けた所を、自社から近い順の道順（Googleマップ）で開く・名前と住所の一覧をコピー・まとめて記録
  *  - 記録を CSV（Excel）で書き出す
  *
- * 予定・しばらく連絡なしは、距離と種類の絞り込みに関係なく、記録のある事業所を全部出す（予定を見落とさないため）。
+ * 行ったは、距離の絞り込みに関係なく、記録のある事業所を全部出す（遠くの記録を見落とさないため）。
  * まだ・全部は、選んだ距離の中の、選んだ種類（居宅介護支援・相談支援）だけ。
  */
 
@@ -36,19 +37,13 @@ import { peopleOf, SalesForm, SalesLine, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
 
-export type SalesView = "plan" | "stale" | "never" | "all" | "log";
+export type SalesView = "never" | "visited" | "all" | "log";
 export type SalesTargetCat = "both" | "cm" | "cs";
 
 export const SALES_TARGETS: { value: SalesTargetCat; label: string }[] = [
   { value: "both", label: "両方" },
   { value: "cm", label: "ケアマネ（居宅）" },
   { value: "cs", label: "相談支援" },
-];
-
-export const STALE_OPTIONS = [
-  { value: 30, label: "30日" },
-  { value: 60, label: "60日" },
-  { value: 90, label: "90日" },
 ];
 
 const SHOW = 30;
@@ -79,7 +74,6 @@ export function SalesBoard({
   highlightId,
   onFocus,
   onOpenOffice,
-  onStaleDays,
 }: {
   rows: Row[];
   target: SalesTargetCat;
@@ -93,7 +87,6 @@ export function SalesBoard({
   highlightId: string | null;
   onFocus: (id: string) => void;
   onOpenOffice: (id: string) => void;
-  onStaleDays: (n: number) => void;
 }) {
   const sales = useSales();
   const [shown, setShown] = useState(SHOW);
@@ -103,7 +96,6 @@ export function SalesBoard({
   const [copied, setCopied] = useState(false);
 
   const today = sales?.today ?? "";
-  const staleDays = sales?.staleDays ?? 60;
   const byOffice = sales?.byOffice;
 
   const base = useMemo(
@@ -112,28 +104,24 @@ export function SalesBoard({
   );
   const statusById = useMemo(() => {
     const m = new Map<string, SalesStatus>();
-    for (const o of base) m.set(o.id, statusOf(byOffice?.get(o.id), today, staleDays));
+    for (const o of base) m.set(o.id, statusOf(byOffice?.get(o.id)));
     return m;
-  }, [base, byOffice, today, staleDays]);
+  }, [base, byOffice]);
 
   const inScope = (o: Row) => isSalesTarget(o, target) && o.distance != null && o.distance <= radiusKm + 1e-9;
   const near = (a: Row, b: Row) => (a.distance ?? 99) - (b.distance ?? 99);
 
   const lists = useMemo(() => {
     const s = (o: Row) => byOffice?.get(o.id);
-    const plan = base.filter((o) => s(o)?.next).sort((a, b) => (s(a)!.next! < s(b)!.next! ? -1 : s(a)!.next! > s(b)!.next! ? 1 : near(a, b)));
-    const stale = base
-      .filter((o) => statusById.get(o.id) === "stale")
-      .sort((a, b) => (s(a)!.lastContact! < s(b)!.lastContact! ? -1 : 1));
+    const visited = base.filter((o) => statusById.get(o.id) === "visited").sort(near);
     const never = base.filter((o) => !s(o)?.lastContact && inScope(o)).sort(near);
     const all = base.filter(inScope).sort(near);
-    return { plan, stale, never, all };
+    return { never, visited, all };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, byOffice, statusById, target, radiusKm]);
 
   const month = today.slice(0, 7);
   const monthRecords = useMemo(() => (sales?.records ?? []).filter((r) => r.date.startsWith(month)), [sales?.records, month]);
-  const due = lists.plan.filter((o) => (byOffice?.get(o.id)?.next ?? "9") <= today).length;
 
   if (!sales) return null;
 
@@ -177,18 +165,16 @@ export function SalesBoard({
   };
 
   const tiles: { view: SalesView; label: string; n: number; color: string }[] = [
-    { view: "plan", label: "予定日が来た", n: due, color: STATUS_INFO.due.color },
-    { view: "stale", label: `${staleDays}日以上 連絡なし`, n: lists.stale.length, color: STATUS_INFO.stale.color },
-    { view: "never", label: "まだ連絡していない", n: lists.never.length, color: STATUS_INFO.never.color },
+    { view: "never", label: STATUS_INFO.never.label, n: lists.never.length, color: STATUS_INFO.never.color },
+    { view: "visited", label: STATUS_INFO.visited.label, n: lists.visited.length, color: STATUS_INFO.visited.color },
     { view: "log", label: `${Number(month.slice(5))}月の記録`, n: monthRecords.length, color: "#2ef2d0" },
   ];
 
   const listOf: Record<Exclude<SalesView, "log">, Row[]> = lists;
   const current = view === "log" ? [] : listOf[view];
   const emptyText: Record<SalesView, string> = {
-    plan: "次の予定日が入っている事業所はありません。記録を付けるときに「次の予定」を入れると、ここに並びます。",
-    stale: `最後の連絡から${staleDays}日を過ぎた事業所はありません。`,
-    never: "この範囲の事業所には、全部連絡しています。距離を広げてみてください。",
+    never: "この範囲の事業所には、全部営業に行っています。距離を広げてみてください。",
+    visited: "まだ営業の記録がありません。「＋ 記録」から始めてください。",
     all: "この範囲に事業所がありません。距離を広げてみてください。",
     log: "まだ記録がありません。事業所の「記録を付ける」から始めてください。",
   };
@@ -205,7 +191,7 @@ export function SalesBoard({
         </Note>
       )}
 
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-2">
+      <div className="grid grid-cols-3 gap-1.5">
         {tiles.map((t) => (
           <button
             key={t.view}
@@ -216,8 +202,8 @@ export function SalesBoard({
             }}
             className={`card card-hover grid gap-0.5 px-3 py-2 text-left ${view === t.view ? "card-on" : ""}`}
           >
-            <span className="flex items-center gap-1.5 text-[11px] text-muted">
-              <span className="h-2 w-2 rounded-full" style={{ background: t.color }} />
+            <span className="flex items-start gap-1.5 text-[11px] leading-snug text-muted">
+              <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />
               {t.label}
             </span>
             <b className="text-[22px] leading-none tabular-nums">{sales.records ? t.n : "…"}</b>
@@ -228,9 +214,8 @@ export function SalesBoard({
       <PickChips
         label="一覧"
         options={[
-          { value: "plan" as SalesView, label: `予定（${lists.plan.length}）` },
-          { value: "stale" as SalesView, label: `連絡なし（${lists.stale.length}）` },
           { value: "never" as SalesView, label: `まだ（${lists.never.length}）` },
+          { value: "visited" as SalesView, label: `行った（${lists.visited.length}）` },
           { value: "all" as SalesView, label: `全部（${lists.all.length}）` },
           { value: "log" as SalesView, label: "記録の流れ" },
         ]}
@@ -240,7 +225,6 @@ export function SalesBoard({
           setShown(SHOW);
         }}
       />
-      {view === "stale" && <PickChips label="しばらく＝" options={STALE_OPTIONS} value={staleDays} onChange={onStaleDays} />}
 
       {!sales.records && !sales.error && (
         <div className="grid gap-1.5" role="status" aria-label="営業の記録を読み込んでいます">
@@ -385,7 +369,7 @@ export function SalesBoard({
           ))}
         </p>
         <p className="leading-relaxed">
-          地図の点の色は、その事業所への連絡の状態です。記録は営業担当の全員で共有しています（5分おきと、画面に戻ったときに、ほかの人の書き込みを確かめます）。
+          地図の点の色は、その事業所に営業に行ったか・まだかです。記録は営業担当の全員で共有しています（5分おきと、画面に戻ったときに、ほかの人の書き込みを確かめます）。
           利用者の氏名など、個人が分かることは書かないでください。
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -436,7 +420,7 @@ function LogList({ records, rows, today, onOpenOffice }: { records: SalesRecord[
                   {r.time && <span className="ml-1 font-normal text-muted">{r.time}</span>}
                 </b>
                 <span className="text-[11px] text-muted">{daysBetween(r.date, today) <= 7 ? relDay(r.date, today) : ""}</span>
-                <span className="text-xs font-bold" style={{ color: k?.color }}>{kindLabel(r.kind)}</span>
+                {r.kind !== "visit" && <span className="text-xs font-bold" style={{ color: k?.color }}>{kindLabel(r.kind)}</span>}
                 {r.absent && <span className="rounded bg-white/10 px-1 text-[11px] font-bold text-muted">不在</span>}
                 <span className="ml-auto text-[11px] text-muted">{r.by}</span>
               </div>
@@ -463,7 +447,6 @@ function LogList({ records, rows, today, onOpenOffice }: { records: SalesRecord[
                 </p>
               )}
               {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
-              {r.next && <p className="text-xs text-muted">次の予定：{fmtDay(r.next, today)}</p>}
             </li>
           );
         })}

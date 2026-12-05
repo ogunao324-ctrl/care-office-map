@@ -154,12 +154,9 @@ test("事業所ごとのまとめと状態", () => {
     ["5"],
   );
 
-  const today = "2026-12-04";
-  assert.equal(statusOf(a, today, 60), "recent");
-  assert.equal(statusOf(a, "2026-12-10", 60), "due");
-  assert.equal(statusOf(byOffice.get("b"), today, 60), "stale");
-  assert.equal(statusOf(byOffice.get("b"), today, 180), "recent");
-  assert.equal(statusOf(undefined, today, 60), "never");
+  assert.equal(statusOf(a), "visited");
+  assert.equal(statusOf(byOffice.get("b")), "visited");
+  assert.equal(statusOf(undefined), "never");
 });
 
 test("CSV（Excel の数式にならない・区切りを含む値）", () => {

@@ -203,9 +203,8 @@ export function OfficeMapApp() {
 
   // 営業（記録は全員で共有）
   const salesStore = useSalesStore();
-  const [salesView, setSalesView] = useState<SalesView>("plan");
+  const [salesView, setSalesView] = useState<SalesView>("never");
   const [salesTarget, setSalesTarget] = useState<SalesTargetCat>("both");
-  const [staleDays, setStaleDays] = useState(60);
   const [boardSel, setBoardSel] = useState<string[]>([]);
   const [boardHi, setBoardHi] = useState<string | null>(null);
   /** 地図の点を押して選んだ事業所（「営業」の上に記録の欄を出す） */
@@ -278,8 +277,8 @@ export function OfficeMapApp() {
     [salesStore.records, data],
   );
   const salesApi: SalesApi = useMemo(
-    () => ({ ...salesStore, byOffice: salesByOffice, today, staleDays }),
-    [salesStore, salesByOffice, today, staleDays],
+    () => ({ ...salesStore, byOffice: salesByOffice, today }),
+    [salesStore, salesByOffice, today],
   );
   const boardOffices = useMemo(
     () => (mode === "sales" ? salesOffices(rows, (id) => salesByOffice.has(id), salesTarget, radius) : []),
@@ -569,7 +568,7 @@ export function OfficeMapApp() {
           id: o.id,
           lat: o.lat as number,
           lng: o.lng as number,
-          color: STATUS_INFO[statusOf(salesByOffice.get(o.id), today, staleDays)].color,
+          color: STATUS_INFO[statusOf(salesByOffice.get(o.id))].color,
           style: boardSel.includes(o.id) ? ("new" as const) : ("normal" as const),
         }));
     }
@@ -624,7 +623,7 @@ export function OfficeMapApp() {
         // 絞り込みで表示中の種類のうち、いちばん先のものの色で塗る
         color: categoryColor(o.categories.find((c) => cats[c]) ?? o.categories[0]),
       }));
-  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale, boardOffices, salesByOffice, today, staleDays, boardSel]);
+  }, [data, mode, gapCat, changes, visible, cats, rows, radius, selectedCorpObj, salesItems, salesCat, salesSel, compItems, compCat, includeStale, boardOffices, salesByOffice, boardSel]);
 
   const onMapSelect = useCallback(
     (id: string, spot: number) => {
@@ -931,7 +930,6 @@ export function OfficeMapApp() {
                     if (o?.lat != null && o.lng != null) setFocus({ lat: o.lat, lng: o.lng, token: Date.now() });
                   }}
                   onOpenOffice={openOffice}
-                  onStaleDays={setStaleDays}
                 />
               </>
             )}

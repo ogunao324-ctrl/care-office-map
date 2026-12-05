@@ -276,20 +276,18 @@ export function relDay(iso: string, today: string): string {
 
 // ---------- 状態（地図の色・一覧の札） ----------
 
-export type SalesStatus = "due" | "recent" | "stale" | "never";
+/**
+ * 営業に行ったか・まだか の2つだけ（予定日・しばらく連絡なし は使わない。2026-12-05、ユーザーの指示）
+ */
+export type SalesStatus = "visited" | "never";
 
 export const STATUS_INFO: Record<SalesStatus, { label: string; color: string }> = {
-  due: { label: "予定日が来た", color: "#f43f5e" },
-  recent: { label: "最近連絡した", color: "#22c55e" },
-  stale: { label: "しばらく連絡なし", color: "#f59e0b" },
-  never: { label: "まだ連絡していない", color: "#64748b" },
+  visited: { label: "営業に行った", color: "#22c55e" },
+  never: { label: "まだ行っていない", color: "#94a3b8" },
 };
 
-/** staleDays 日より前が最後の連絡なら「しばらく連絡なし」 */
-export function statusOf(s: OfficeSales | undefined, today: string, staleDays: number): SalesStatus {
-  if (!s || !s.lastContact) return s?.next && s.next <= today ? "due" : "never";
-  if (s.next && s.next <= today) return "due";
-  return daysBetween(s.lastContact, today) > staleDays ? "stale" : "recent";
+export function statusOf(s: OfficeSales | undefined): SalesStatus {
+  return s?.lastContact ? "visited" : "never";
 }
 
 // ---------- CSV ----------

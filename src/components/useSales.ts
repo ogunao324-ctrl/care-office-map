@@ -21,8 +21,6 @@ export type SalesApi = {
   /** 事業所 id → まとめ（OfficeMapApp が今の事業所データと突き合わせて作る） */
   byOffice: Map<string, OfficeSales>;
   today: string;
-  /** 「しばらく連絡なし」とみなす日数 */
-  staleDays: number;
   add: (inputs: SalesInput[]) => Promise<void>;
   update: (id: string, input: SalesInput) => Promise<void>;
   remove: (id: string) => Promise<void>;
