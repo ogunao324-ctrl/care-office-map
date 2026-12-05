@@ -4,7 +4,8 @@
  * 「営業」タブ：ケアマネ（居宅介護支援）・相談員（相談支援）への営業を、全員の記録から見渡す
  *
  *  - 上の数字：まだ行っていない／行ったが不在／営業を行った／今月の記録
- *  - 一覧の見方：まだ → 不在 → 営業を行った → 全部 → 月ごとの記録（月を選んで、その月の全員の記録を日ごとに）
+ *  - 一覧の見方：まだ → 不在 → 営業を行った → 全部
+ *  - 月ごとの記録は専用の画面（LogPage）で開く（左の欄では探しにくく見にくいので。2026-12-05、ユーザーの指示）
  *    （予定日・しばらく連絡なし は使わない。行ったか・まだか だけ分かればよい。2026-12-05、ユーザーの指示）
  *  - 各行から、記録の画面（全画面）を開く・詳細を開く・電話
  *  - 記録を CSV（Excel）で書き出す
@@ -16,16 +17,7 @@
 import { useMemo, useState } from "react";
 import { categoryColor, digitsOnly, formatDistance } from "@/lib/offices";
 import {
-  daysBetween,
-  fmtDay,
-  fmtMonth,
-  kindLabel,
-  monthSummary,
-  newestFirst,
   officeNos,
-  relDay,
-  shiftMonth,
-  splitList,
   STATUS_INFO,
   statusOf,
   toCsv,
@@ -36,9 +28,8 @@ import type { Row } from "./OfficeList";
 import { peopleOf, SalesLine, StatusBadge } from "./SalesLog";
 import { ACT, ACT_MAIN, Note, PickChips } from "./ui";
 import { useSales } from "./useSales";
-import { ReportButtons, VisitPdfLinks } from "./ReportButtons";
 
-export type SalesView = "never" | "absent" | "met" | "all" | "log";
+export type SalesView = "never" | "absent" | "met" | "all";
 export type SalesTargetCat = "both" | "cm" | "cs";
 
 export const SALES_TARGETS: { value: SalesTargetCat; label: string }[] = [
@@ -60,6 +51,24 @@ export function salesOffices(rows: Row[], hasRecords: (id: string) => boolean, t
   );
 }
 
+/** 記録を CSV（Excel）で書き出す。name はファイル名の後ろ（日付や月） */
+export function downloadCsv(records: SalesRecord[], rows: Row[], name: string) {
+  const byNo = new Map<string, Row>();
+  for (const o of rows) for (const n of officeNos(o)) if (!byNo.has(n)) byNo.set(n, o);
+  const csv = toCsv(records, (r) => {
+    const o = r.nos.map((n) => byNo.get(n)).find(Boolean);
+    return { address: o?.address, tel: o?.tel };
+  });
+  const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `営業の記録_${name}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 export function SalesBoard({
   rows,
   target,
@@ -69,6 +78,7 @@ export function SalesBoard({
   highlightId,
   onFocus,
   onOpenOffice,
+  onOpenLog,
 }: {
   rows: Row[];
   target: SalesTargetCat;
@@ -78,6 +88,8 @@ export function SalesBoard({
   highlightId: string | null;
   onFocus: (id: string) => void;
   onOpenOffice: (id: string) => void;
+  /** 月ごとの記録の画面を開く */
+  onOpenLog: () => void;
 }) {
   const sales = useSales();
   const [shown, setShown] = useState(SHOW);
@@ -113,39 +125,21 @@ export function SalesBoard({
 
   if (!sales) return null;
 
-  /** 記録を CSV（Excel）で書き出す。name はファイル名の後ろ（日付や月） */
-  const exportCsv = (records: SalesRecord[] = sales.records ?? [], name = today) => {
-    const byNo = new Map<string, Row>();
-    for (const o of rows) for (const n of officeNos(o)) if (!byNo.has(n)) byNo.set(n, o);
-    const csv = toCsv(records, (r) => {
-      const o = r.nos.map((n) => byNo.get(n)).find(Boolean);
-      return { address: o?.address, tel: o?.tel };
-    });
-    const blob = new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `営業の記録_${name}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const exportCsv = () => downloadCsv(sales.records ?? [], rows, today);
 
-  const tiles: { view: SalesView; label: string; n: number; color: string }[] = [
+  const tiles: { view: SalesView | "log"; label: string; n: number; color: string }[] = [
     { view: "never", label: STATUS_INFO.never.label, n: lists.never.length, color: STATUS_INFO.never.color },
     { view: "absent", label: STATUS_INFO.absent.label, n: lists.absent.length, color: STATUS_INFO.absent.color },
     { view: "met", label: STATUS_INFO.met.label, n: lists.met.length, color: STATUS_INFO.met.color },
     { view: "log", label: `${Number(month.slice(5))}月の記録`, n: monthRecords.length, color: "#2ef2d0" },
   ];
 
-  const listOf: Record<Exclude<SalesView, "log">, Row[]> = lists;
-  const current = view === "log" ? [] : listOf[view];
+  const current: Row[] = lists[view];
   const emptyText: Record<SalesView, string> = {
     never: "この範囲の事業所には、全部営業に行っています。距離を広げてみてください。",
     absent: "不在のままの事業所はありません。",
     met: "まだ営業を行った事業所はありません。「＋ 記録」から始めてください。",
     all: "この範囲に事業所がありません。距離を広げてみてください。",
-    log: "まだ記録がありません。事業所の「記録を付ける」から始めてください。",
   };
 
   return (
@@ -166,6 +160,7 @@ export function SalesBoard({
             key={t.view}
             type="button"
             onClick={() => {
+              if (t.view === "log") return onOpenLog();
               onView(t.view);
               setShown(SHOW);
             }}
@@ -174,6 +169,7 @@ export function SalesBoard({
             <span className="flex items-start gap-1.5 text-[11px] leading-snug text-muted">
               <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />
               {t.label}
+              {t.view === "log" && <span className="ml-auto text-[13px] font-bold leading-none text-accent">›</span>}
             </span>
             <b className="text-[22px] leading-none tabular-nums">{sales.records ? t.n : "…"}</b>
           </button>
@@ -187,7 +183,6 @@ export function SalesBoard({
           { value: "absent" as SalesView, label: `不在（${lists.absent.length}）` },
           { value: "met" as SalesView, label: `営業を行った（${lists.met.length}）` },
           { value: "all" as SalesView, label: `全部（${lists.all.length}）` },
-          { value: "log" as SalesView, label: "月ごとの記録" },
         ]}
         value={view}
         onChange={(v) => {
@@ -195,6 +190,17 @@ export function SalesBoard({
           setShown(SHOW);
         }}
       />
+      <button
+        type="button"
+        onClick={onOpenLog}
+        className="flex items-center justify-between rounded-xl border border-accent/30 bg-accent/[0.06] px-3.5 py-2.5 text-left text-[13px] font-bold text-accent transition-colors hover:bg-accent/[0.12]"
+      >
+        <span>
+          月ごとの記録・報告書（PDF）
+          <span className="ml-2 text-[11px] font-normal text-muted">探す・見る・報告書を作る</span>
+        </span>
+        <span className="text-lg leading-none">›</span>
+      </button>
 
       {!sales.records && !sales.error && (
         <div className="grid gap-1.5" role="status" aria-label="営業の記録を読み込んでいます">
@@ -204,9 +210,7 @@ export function SalesBoard({
         </div>
       )}
 
-      {sales.records && view === "log" && <LogList records={sales.records} rows={rows} today={today} onOpenOffice={onOpenOffice} onExport={exportCsv} />}
-
-      {sales.records && view !== "log" && (
+      {sales.records && (
         <>
           {current.length === 0 ? (
             <Note>{emptyText[view]}</Note>
@@ -294,176 +298,5 @@ export function SalesBoard({
         </div>
       </div>
     </section>
-  );
-}
-
-/**
- * 月ごとの記録：月を選んで、その月の全員の記録を日ごとにまとめて出す。記録した人で絞れる。
- * 上に、その月のまとめ（回った数・会えた／不在・渡した物・記録した人ごと）を出す
- */
-function LogList({
-  records,
-  rows,
-  today,
-  onOpenOffice,
-  onExport,
-}: {
-  records: SalesRecord[];
-  rows: Row[];
-  today: string;
-  onOpenOffice: (id: string) => void;
-  onExport: (records: SalesRecord[], name: string) => void;
-}) {
-  const thisMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(thisMonth);
-  const [who, setWho] = useState("");
-  const byNo = useMemo(() => {
-    const m = new Map<string, Row>();
-    for (const o of rows) for (const n of officeNos(o)) if (!m.has(n)) m.set(n, o);
-    return m;
-  }, [rows]);
-  /** 記録のある月（新しい順）と、それぞれの件数 */
-  const months = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of records) m.set(r.date.slice(0, 7), (m.get(r.date.slice(0, 7)) ?? 0) + 1);
-    return m;
-  }, [records]);
-  const oldest = useMemo(() => [...months.keys()].sort()[0] ?? thisMonth, [months, thisMonth]);
-  const inMonth = useMemo(() => records.filter((r) => r.date.startsWith(month)).sort(newestFirst), [records, month]);
-  const names = useMemo(() => [...new Set(inMonth.map((r) => r.by).filter((x): x is string => !!x))], [inMonth]);
-  const list = who ? inMonth.filter((r) => r.by === who) : inMonth;
-  const sum = useMemo(() => monthSummary(list), [list]);
-  const days = useMemo(() => {
-    const m = new Map<string, SalesRecord[]>();
-    for (const r of list) m.set(r.date, [...(m.get(r.date) ?? []), r]);
-    return [...m.entries()];
-  }, [list]);
-
-  if (!records.length) return <Note>まだ記録がありません。事業所の「＋ 記録」から始めてください。</Note>;
-  const go = (n: number) => {
-    setMonth((m) => shiftMonth(m, n));
-    setWho("");
-  };
-  const NAV = "grid h-10 w-10 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-lg font-bold disabled:opacity-30";
-
-  return (
-    <div className="grid gap-2">
-      <div className="flex items-center gap-2">
-        <button type="button" className={NAV} onClick={() => go(-1)} disabled={month <= oldest} aria-label="前の月">
-          ‹
-        </button>
-        <p className="flex-1 text-center text-[17px] font-bold tabular-nums">
-          {fmtMonth(month)}
-          <span className="ml-2 text-xs font-normal text-muted">{months.get(month) ?? 0}件</span>
-        </p>
-        <button type="button" className={NAV} onClick={() => go(1)} disabled={month >= thisMonth} aria-label="次の月">
-          ›
-        </button>
-      </div>
-      {month !== thisMonth && (
-        <button type="button" className="justify-self-center text-xs text-accent underline underline-offset-2" onClick={() => { setMonth(thisMonth); setWho(""); }}>
-          今月に戻る
-        </button>
-      )}
-
-      {names.length > 1 && (
-        <PickChips label="記録した人" options={[{ value: "", label: "全員" }, ...names.map((n) => ({ value: n, label: n }))]} value={who} onChange={setWho} />
-      )}
-
-      {list.length === 0 ? (
-        <Note>{fmtMonth(month)}の記録はありません。</Note>
-      ) : (
-        <>
-          <div className="card grid gap-1.5 px-3 py-2.5 text-[13px]">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div>
-                <b className="block text-[20px] leading-tight tabular-nums">{sum.count}</b>
-                <span className="text-[11px] text-muted">記録</span>
-              </div>
-              <div>
-                <b className="block text-[20px] leading-tight tabular-nums" style={{ color: STATUS_INFO.met.color }}>
-                  {sum.met}
-                </b>
-                <span className="text-[11px] text-muted">会えた</span>
-              </div>
-              <div>
-                <b className="block text-[20px] leading-tight tabular-nums" style={{ color: STATUS_INFO.absent.color }}>
-                  {sum.absent}
-                </b>
-                <span className="text-[11px] text-muted">不在</span>
-              </div>
-            </div>
-            <p className="text-xs text-muted">回った事業所：{sum.offices}か所</p>
-            {sum.handed.length > 0 && (
-              <p className="text-xs">
-                <span className="text-muted">渡した物：</span>
-                {sum.handed.map(([h, n]) => `${h} ${n}`).join("・")}
-              </p>
-            )}
-            {!who && sum.by.length > 1 && (
-              <p className="text-xs">
-                <span className="text-muted">記録した人：</span>
-                {sum.by.map(([b, n]) => `${b} ${n}件`).join("・")}
-              </p>
-            )}
-            <ReportButtons month={month} by={who} onCsv={() => onExport(list, `${month}${who ? `_${who}` : ""}`)} />
-          </div>
-
-          {days.map(([day, rs]) => (
-            <section key={day} className="grid gap-1" aria-label={fmtDay(day, today)}>
-              <h3 className="sticky top-0 z-[1] flex items-baseline gap-2 bg-[#0b141b]/90 px-1 py-1 text-[13px] font-bold backdrop-blur-sm">
-                {fmtDay(day, today)}
-                <span className="text-[11px] font-normal text-muted">
-                  {daysBetween(day, today) <= 7 ? `${relDay(day, today)}・` : ""}
-                  {rs.length}件
-                </span>
-              </h3>
-              <ol className="grid gap-1">
-                {rs.map((r) => {
-                  const o = r.nos.map((n) => byNo.get(n)).find(Boolean);
-                  const color = STATUS_INFO[r.absent ? "absent" : "met"].color;
-                  return (
-                    <li key={r.id} className="card grid gap-0.5 border-l-2 px-3 py-2 text-[13px]" style={{ borderLeftColor: color }}>
-                      <div className="flex flex-wrap items-baseline gap-x-2">
-                        {r.time && <span className="text-xs tabular-nums text-muted">{r.time}</span>}
-                        {o ? (
-                          <button type="button" className="min-w-0 text-left font-bold underline-offset-2 hover:underline" onClick={() => onOpenOffice(o.id)}>
-                            {r.officeName}
-                          </button>
-                        ) : (
-                          <span className="font-bold">
-                            {r.officeName}
-                            <span className="ml-1 text-[11px] font-normal text-muted">（今の公表データに見つからない事業所）</span>
-                          </span>
-                        )}
-                        {r.kind !== "visit" && <span className="text-xs font-bold">{kindLabel(r.kind)}</span>}
-                        {r.absent && <span className="rounded bg-[#facc15]/15 px-1 text-[11px] font-bold text-[#facc15]">不在</span>}
-                        <span className="ml-auto text-[11px] text-muted">{r.by}</span>
-                      </div>
-                      {r.person && (
-                        <p className="text-xs">
-                          <span className="text-muted">{r.absent ? "会えなかった担当者" : "担当者"}：</span>
-                          {r.person}
-                        </p>
-                      )}
-                      {r.handed && (
-                        <p className="text-xs">
-                          <span className="text-muted">渡した物：</span>
-                          {splitList(r.handed).join("・")}
-                        </p>
-                      )}
-                      {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
-                      <div className="mt-0.5 flex flex-wrap justify-end gap-x-3">
-                        <VisitPdfLinks r={r} />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
-          ))}
-        </>
-      )}
-    </div>
   );
 }

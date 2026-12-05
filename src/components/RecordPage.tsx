@@ -44,7 +44,7 @@ export function RecordPage({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[3000] overflow-y-auto overscroll-contain bg-[#071015]" role="dialog" aria-modal="true" aria-label="営業の記録">
+    <div className="fixed inset-0 z-[3100] overflow-y-auto overscroll-contain bg-[#071015]" role="dialog" aria-modal="true" aria-label="営業の記録">
       <div className="mx-auto grid min-h-full max-w-2xl content-start gap-4 px-4">
         <header className="sticky top-0 z-10 -mx-4 flex items-center gap-2 border-b border-white/10 bg-[#071015]/95 px-4 pb-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
           <button type="button" onClick={onClose} className={`${ACT} py-2`} aria-label="戻る">

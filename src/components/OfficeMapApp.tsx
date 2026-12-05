@@ -63,7 +63,8 @@ import { ComparePanel, type CompareItem } from "./ComparePanel";
 import { CorpPanel } from "./CorpPanel";
 import { SearchJump } from "./SearchJump";
 import { SalesPanel, sortSales, type SalesItem, type SalesSort } from "./SalesPanel";
-import { SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
+import { downloadCsv, SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
+import { LogPage } from "./LogPage";
 import { SalesLog } from "./SalesLog";
 import { SalesContext, useSalesStore, type RecordRequest, type SalesApi } from "./useSales";
 import { RecordPage } from "./RecordPage";
@@ -154,6 +155,9 @@ async function getJson<T>(url: string): Promise<T> {
   return (await r.json()) as T;
 }
 
+/** 記録の画面・月ごとの記録の画面を開いたときに積む履歴の印 */
+type PageState = { careRecord?: boolean; careLog?: boolean } | null;
+
 export function OfficeMapApp() {
   const [data, setData] = useState<OfficeData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -216,6 +220,8 @@ export function OfficeMapApp() {
   const [salesTarget, setSalesTarget] = useState<SalesTargetCat>("both");
   /** 開いている記録の画面（null なら閉じている） */
   const [recordReq, setRecordReq] = useState<RecordRequest | null>(null);
+  /** 月ごとの記録の画面を開いているか */
+  const [logOpen, setLogOpen] = useState(false);
   const [boardHi, setBoardHi] = useState<string | null>(null);
   /** 地図の点を押して選んだ事業所（「営業」の上に記録の欄を出す） */
   const [boardPick, setBoardPick] = useState<string | null>(null);
@@ -286,17 +292,32 @@ export function OfficeMapApp() {
     () => summarize(salesStore.records ?? [], data?.offices ?? []).byOffice,
     [salesStore.records, data],
   );
-  // 記録の画面は履歴を1つ積んで開く（端末の「戻る」で閉じられるように）
+  // 記録の画面・月ごとの記録の画面は履歴を1つ積んで開く（端末の「戻る」で閉じられるように）。
+  // 月ごとの記録の上で記録の画面を開いたときは、戻ると月ごとの記録に戻る
   const openRecord = useCallback((req: RecordRequest) => {
     setRecordReq(req);
-    window.history.pushState({ careRecord: true }, "");
+    const st = window.history.state as PageState;
+    window.history.pushState({ careRecord: true, careLog: !!st?.careLog }, "");
   }, []);
   const closeRecord = useCallback(() => {
-    if ((window.history.state as { careRecord?: boolean } | null)?.careRecord) window.history.back();
+    if ((window.history.state as PageState)?.careRecord) window.history.back();
     else setRecordReq(null);
   }, []);
+  const openLog = useCallback(() => {
+    setLogOpen(true);
+    window.history.pushState({ careLog: true }, "");
+  }, []);
+  const closeLog = useCallback(() => {
+    const st = window.history.state as PageState;
+    if (st?.careLog && !st.careRecord) window.history.back();
+    else setLogOpen(false);
+  }, []);
   useEffect(() => {
-    const onPop = () => setRecordReq(null);
+    const onPop = () => {
+      const st = window.history.state as PageState;
+      if (!st?.careRecord) setRecordReq(null);
+      setLogOpen(!!st?.careLog);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -955,6 +976,7 @@ export function OfficeMapApp() {
                     if (o?.lat != null && o.lng != null) setFocus({ lat: o.lat, lng: o.lng, token: Date.now() });
                   }}
                   onOpenOffice={openOffice}
+                  onOpenLog={openLog}
                 />
               </>
             )}
@@ -1222,6 +1244,17 @@ export function OfficeMapApp() {
         </div>
       </div>
     </div>
+    {logOpen && (
+      <LogPage
+        rows={rows}
+        onClose={closeLog}
+        onOpenOffice={(id) => {
+          closeLog();
+          openOffice(id);
+        }}
+        onExport={(records, name) => downloadCsv(records, rows, name)}
+      />
+    )}
     {recordReq && <RecordPage req={recordReq} rows={rows} byOffice={salesByOffice} today={today} onClose={closeRecord} />}
     </SalesContext.Provider>
   );
