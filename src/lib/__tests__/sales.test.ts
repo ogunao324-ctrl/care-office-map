@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkPassword, createSession, safeNext, verifySession } from "../auth";
 import { redisFromEnv } from "../server/store";
+import { buildReport, reportFileName } from "../report";
 import {
   addDays,
   daysBetween,
@@ -236,4 +237,33 @@ test("月ごとの記録", () => {
   assert.equal(m.absent, 1);
   assert.deepEqual(m.handed, [["名刺", 2], ["パンフレット", 1]]);
   assert.deepEqual(m.by, [["小川", 2], ["田中", 1]]);
+});
+
+test("報告書の中身", () => {
+  const offices = [
+    { id: "a", name: "ケアプランA", numbers: ["1270100001"], categories: ["cm" as const] },
+    { id: "b", name: "相談B", numbers: ["1270100002"], categories: ["cs" as const, "dv" as const] },
+  ];
+  const records = [
+    rec({ id: "1", date: "2026-12-10", time: "14:00", handed: "名刺", by: "小川" }),
+    rec({ id: "2", date: "2026-12-03", nos: ["1270100002"], officeName: "相談B", absent: true, by: "田中" }),
+    rec({ id: "3", date: "2026-11-30", by: "小川" }),
+    rec({ id: "4", date: "2026-12-10", time: "09:00", nos: ["9999999999"], officeName: "閉じた所", by: "小川" }),
+  ];
+  const r = buildReport(records, offices, { month: "2026-12", company: "テスト", today: "2026-12-31" });
+  assert.deepEqual(
+    r.rows.map((x) => [x.date, x.time ?? "", x.officeName, x.category ?? ""]),
+    [
+      ["2026-12-03", "", "相談B", "相談支援"],
+      ["2026-12-10", "09:00", "閉じた所", ""],
+      ["2026-12-10", "14:00", "ケアプランA", "居宅介護支援"],
+    ],
+  );
+  assert.equal(r.summary.count, 3);
+  assert.equal(r.summary.absent, 1);
+  assert.deepEqual(r.byCategory.find(([k]) => k === "その他"), ["その他", 1]);
+  const mine = buildReport(records, offices, { month: "2026-12", by: "小川", company: "テスト", today: "2026-12-31" });
+  assert.equal(mine.rows.length, 2);
+  assert.equal(reportFileName("2026-12", "小川 太郎"), "営業活動報告書_2026年12月_小川太郎.pdf");
+  assert.equal(reportFileName("2026-03"), "営業活動報告書_2026年3月.pdf");
 });

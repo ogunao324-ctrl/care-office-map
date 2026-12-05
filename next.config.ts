@@ -32,6 +32,17 @@ const csp = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
 
+  // 報告書（PDF）は書体を切り出して埋め込む。harfbuzz の wasm を読むので、まとめずに node_modules のまま使う
+  serverExternalPackages: ["subset-font", "harfbuzzjs", "fontverter", "pdf-lib", "@pdf-lib/fontkit"],
+  // 報告書の API が fs で読むファイルを同梱する（書体・事業所データ・harfbuzz の wasm）
+  outputFileTracingIncludes: {
+    "/api/report": [
+      "./src/server-assets/fonts/*.ttf",
+      "./public/data/offices.json",
+      "./node_modules/harfbuzzjs/dist/*.wasm",
+    ],
+  },
+
   async headers() {
     return [
       {

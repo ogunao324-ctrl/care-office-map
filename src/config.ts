@@ -47,3 +47,6 @@ export const HOME_WARD = "千葉市花見川区";
 
 /** 住所がこれ以外の都道府県の事業所は、緯度経度が近くても捨てる（公表データの位置の付け間違い対策） */
 export const HOME_PREF = "千葉県";
+
+/** 報告書（PDF）に載せる自社の名前 */
+export const COMPANY_NAME = "つむぐヘルパーステーション";
