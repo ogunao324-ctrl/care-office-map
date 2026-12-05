@@ -4,16 +4,15 @@
  * 営業の記録を読み書きする（/api/sales）。画面のどこからでも使えるよう、Context で配る。
  *
  * 全員で共有しているので、ほかの人の書き込みも見えるように
- * 画面に戻ってきたとき（タブ・アプリの切り替え）と、開いている間は5分おきに確かめる。
- * 確かめるのは版の番号だけで、変わっていたときだけ記録を全部読み直す
- * （Vercel・Upstash の使用量と通信量を抑えるため。2026-12-05、ユーザーの指示）。
+ * 開いたとき（読み込み）と、画面に戻ってきたとき（タブ・アプリの切り替え）に確かめる。
+ * 開いている間の定期的な確かめはしない（2026-12-05、ユーザーの指示。前は5分おき）。
+ * 確かめるのは版の番号だけで、変わっていたときだけ記録を全部読み直す（Vercel・Redis の使用量と通信量を抑えるため）。
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { OfficeSales, SalesInput, SalesRecord } from "@/lib/sales";
 
 const BY_KEY = "care-office-map:sales-by";
-const REFRESH_MS = 5 * 60_000;
 
 /** 記録の画面を開くときに渡すもの */
 export type RecordRequest = {
@@ -96,10 +95,8 @@ export function useSalesStore() {
     }, 0);
     const onVis = () => document.visibilityState === "visible" && void load();
     document.addEventListener("visibilitychange", onVis);
-    const t = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
     return () => {
       clearTimeout(t0);
-      clearInterval(t);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [load]);

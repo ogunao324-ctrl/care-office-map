@@ -279,8 +279,7 @@ export function SalesBoard({
           ))}
         </p>
         <p className="leading-relaxed">
-          地図の点の色は、その事業所に営業に行ったか・まだかです（不在だけの所は黄色。あとで会えたら緑になります）。記録は営業担当の全員で共有しています（5分おきと、画面に戻ったときに、ほかの人の書き込みを確かめます）。
-          利用者の氏名など、個人が分かることは書かないでください。
+          地図の点の色は、その事業所に営業に行ったか・まだかです（不在だけの所は黄色。あとで会えたら緑になります）。
         </p>
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={ACT} onClick={() => exportCsv()} disabled={!sales.records?.length}>
