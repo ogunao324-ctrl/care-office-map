@@ -287,3 +287,17 @@ test("1回分の報告書の中身", () => {
   assert.equal(buildVisitReport(records, offices, { id: "nope", company: "テスト", today: "2026-12-06" }), null);
   assert.equal(visitFileName("2026-12-05", "ケアプラン A/B"), "営業訪問報告書_2026-12-05_ケアプランAB.pdf");
 });
+
+test("所感・次回への申し送り", () => {
+  const base = { nos: ["1270100001"], officeName: "ケアプランA", date: "2026-12-05", kind: "visit" };
+  const ok = sanitizeInput({ ...base, followup: "  来月また伺う\u0007  " });
+  assert.ok(ok.ok);
+  assert.equal(ok.ok && ok.value.followup, "来月また伺う");
+  const empty = sanitizeInput({ ...base, followup: "   " });
+  assert.ok(empty.ok && !("followup" in empty.value));
+  const long = sanitizeInput({ ...base, followup: "あ".repeat(1500) });
+  assert.equal(long.ok && long.value.followup?.length, 1000);
+  const csv = toCsv([rec({ followup: "再訪する" })]);
+  assert.match(csv.split("\r\n")[0], /所感・次回への申し送り/);
+  assert.match(csv.split("\r\n")[1], /再訪する/);
+});

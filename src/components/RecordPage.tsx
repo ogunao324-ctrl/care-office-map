@@ -88,6 +88,12 @@ export function RecordPage({
                     {r.handed && <span className="ml-1.5 text-muted">／{splitList(r.handed).join("・")}</span>}
                   </span>
                   {r.note && <span className="line-clamp-2 whitespace-pre-wrap break-words text-muted">{r.note}</span>}
+                  {r.followup && (
+                    <span className="line-clamp-2 whitespace-pre-wrap break-words">
+                      <span className="font-bold text-accent">申し送り：</span>
+                      {r.followup}
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>

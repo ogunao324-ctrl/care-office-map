@@ -16,6 +16,8 @@ export type ReportRow = {
   handed: string[];
   absent: boolean;
   note?: string;
+  /** 所感・次回への申し送り */
+  followup?: string;
   by?: string;
 };
 
@@ -51,6 +53,7 @@ const toRow = (r: SalesRecord, category?: string): ReportRow => ({
   handed: splitList(r.handed),
   absent: !!r.absent,
   note: r.note,
+  followup: r.followup,
   by: r.by,
 });
 

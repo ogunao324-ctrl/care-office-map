@@ -64,6 +64,8 @@ export type SalesRecord = {
   handed?: string;
   /** 反応・メモ */
   note?: string;
+  /** 所感・次回への申し送り（営業訪問報告書の「4.」に載る） */
+  followup?: string;
   /** 次に行く・連絡する予定日 YYYY-MM-DD */
   next?: string;
   /** 記録した人（アカウントは無いので、端末で選んだ名前） */
@@ -75,7 +77,7 @@ export type SalesRecord = {
 /** 画面から送る中身（id と日時はサーバーが付ける） */
 export type SalesInput = Omit<SalesRecord, "id" | "createdAt" | "updatedAt">;
 
-export const LIMITS = { name: 200, person: 100, handed: 200, note: 2000, by: 40, nos: 10 } as const;
+export const LIMITS = { name: 200, person: 100, handed: 200, note: 2000, followup: 1000, by: 40, nos: 10 } as const;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -118,10 +120,12 @@ export function sanitizeInput(body: unknown): { ok: true; value: SalesInput } | 
   const person = text(b.person, LIMITS.person);
   const handed = text(b.handed, LIMITS.handed);
   const note = text(b.note, LIMITS.note);
+  const followup = text(b.followup, LIMITS.followup);
   const by = text(b.by, LIMITS.by);
   if (person) value.person = person;
   if (handed) value.handed = handed;
   if (note) value.note = note;
+  if (followup) value.followup = followup;
   if (typeof b.next === "string" && b.next) value.next = b.next;
   if (by) value.by = by;
   return { ok: true, value };
@@ -362,7 +366,7 @@ function csvCell(v: string): string {
 
 /** 記録を CSV に（Excel で文字化けしないよう、先頭に BOM を付けるのは呼ぶ側） */
 export function toCsv(records: SalesRecord[], extra?: (r: SalesRecord) => { address?: string; tel?: string }): string {
-  const head = ["日付", "時刻", "方法", "事業所名", "事業所番号", "住所", "電話", "担当者", "不在", "渡した物", "メモ", "次の予定日", "記録した人", "記録日時"];
+  const head = ["日付", "時刻", "方法", "事業所名", "事業所番号", "住所", "電話", "担当者", "不在", "渡した物", "メモ", "所感・次回への申し送り", "次の予定日", "記録した人", "記録日時"];
   const lines = [head.join(",")];
   for (const r of [...records].sort(newestFirst)) {
     const x = extra?.(r) ?? {};
@@ -379,6 +383,7 @@ export function toCsv(records: SalesRecord[], extra?: (r: SalesRecord) => { addr
         r.absent ? "不在" : "",
         r.handed ?? "",
         r.note ?? "",
+        r.followup ?? "",
         r.next ?? "",
         r.by ?? "",
         jstStamp(r.createdAt),

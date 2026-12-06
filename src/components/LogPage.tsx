@@ -7,7 +7,7 @@
  *  - 月を選ぶ（‹ › と、記録のある月の一覧）。記録した人・結果（会えた／不在）で絞る
  *  - 言葉で探す（事業所名・担当者・渡した物・内容・記録した人）。探すときは全部の月から
  *  - その月のまとめと、営業活動報告書（PDF）・CSV
- *  - 記録の1件ごとに「直す」と営業訪問報告書（PDF）
+ *  - 記録の1件ごとに「直す」「消す」と営業訪問報告書（PDF）
  *
  * 記録の画面と同じく履歴を1つ積んで開くので、端末の「戻る」でも閉じられる。
  * 幅のある画面（iPad の横向き・PC）では、左にまとめ、右に記録の2列にする。
@@ -55,6 +55,7 @@ export function LogPage({
   const [who, setWho] = useState("");
   const [result, setResult] = useState<Result>("");
   const [q, setQ] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // 開いている間は後ろの画面を動かさない
   useEffect(() => {
@@ -84,7 +85,7 @@ export function LogPage({
   /** 言葉で探すときは全部の月から。そうでなければ選んだ月 */
   const base = useMemo(() => {
     const list = searching
-      ? records.filter((r) => searchKey([r.officeName, r.person, r.handed, r.note, r.by].filter(Boolean).join(" ")).includes(key))
+      ? records.filter((r) => searchKey([r.officeName, r.person, r.handed, r.note, r.followup, r.by].filter(Boolean).join(" ")).includes(key))
       : records.filter((r) => r.date.startsWith(month));
     return list.sort(newestFirst);
   }, [records, month, key, searching]);
@@ -99,6 +100,19 @@ export function LogPage({
   }, [list]);
 
   if (!sales) return null;
+  /** 間違えて付けた記録・試しに付けた記録を消す（ほかの人の画面からも消える） */
+  const del = async (r: SalesRecord) => {
+    if (!window.confirm(`${fmtDay(r.date, today)}の${r.officeName}の記録を消します。よろしいですか？\n（ほかの人の画面からも消えます。元に戻せません）`)) return;
+    setBusyId(r.id);
+    try {
+      await sales.remove(r.id);
+      sales.notify("記録を消しました");
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
   const pickMonth = (m: string) => {
     setMonth(m);
     setWho("");
@@ -287,6 +301,12 @@ export function LogPage({
                             </div>
                           )}
                           {r.note && <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">{r.note}</p>}
+                          {r.followup && (
+                            <p className="whitespace-pre-wrap break-words rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-[13px] leading-relaxed">
+                              <span className="text-xs font-bold text-muted">申し送り：</span>
+                              {r.followup}
+                            </p>
+                          )}
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                             <button
                               type="button"
@@ -296,6 +316,14 @@ export function LogPage({
                               }
                             >
                               直す
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-[#f43f5e]/35 bg-[#f43f5e]/[0.08] px-2.5 py-1 text-[12px] font-bold text-[#fda4af] hover:bg-[#f43f5e]/20 disabled:opacity-50"
+                              disabled={busyId === r.id}
+                              onClick={() => del(r)}
+                            >
+                              {busyId === r.id ? "消しています…" : "消す"}
                             </button>
                             <span className="ml-auto">
                               <VisitPdfLinks r={r} />

@@ -80,6 +80,8 @@ export function SalesForm({
   const [handed, setHanded] = useState<string[]>(initHanded.filter((h) => HANDED_PRESETS.includes(h)));
   const [handedText, setHandedText] = useState(joinList(initHanded.filter((h) => !HANDED_PRESETS.includes(h))));
   const [note, setNote] = useState(initial?.note ?? "");
+  const [followup, setFollowup] = useState(initial?.followup ?? "");
+  const [deleting, setDeleting] = useState(false);
   const [by, setBy] = useState(initial?.by ?? sales?.by ?? "");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export function SalesForm({
       absent,
       handed: joinList([...HANDED_PRESETS.filter((h) => handed.includes(h)), ...splitList(handedText)]),
       note,
+      followup,
       // 次の予定は入力欄を外した。前の記録に入っていれば消さずに残す
       next: initial?.next ?? "",
       by: by.trim(),
@@ -121,6 +124,22 @@ export function SalesForm({
       setErr(x instanceof Error ? x.message : String(x));
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** 間違えて付けた記録・試しに付けた記録を消す（ほかの人の画面からも消える） */
+  const remove = async () => {
+    if (!initial) return;
+    if (!window.confirm(`${fmtDay(initial.date, today)}の${initial.officeName}の記録を消します。よろしいですか？\n（ほかの人の画面からも消えます。元に戻せません）`)) return;
+    setDeleting(true);
+    setErr(null);
+    try {
+      await sales.remove(initial.id);
+      sales.notify("記録を消しました");
+      onDone();
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+      setDeleting(false);
     }
   };
 
@@ -210,6 +229,30 @@ export function SalesForm({
           className={`${INPUT} resize-y`}
         />
       </div>
+
+      <div className="grid gap-1.5">
+        <span className={label}>所感・次回への申し送り</span>
+        <textarea
+          value={followup}
+          onChange={(e) => setFollowup(e.target.value)}
+          maxLength={1000}
+          rows={3}
+          placeholder="例：来月の空き状況を持って再訪。午前中なら担当の方がいることが多い"
+          className={`${INPUT} resize-y`}
+        />
+        <span className="text-[11px] text-muted">営業訪問報告書（PDF）の「4. 所感・次回への申し送り」に載ります。</span>
+      </div>
+
+      {initial && (
+        <button
+          type="button"
+          onClick={remove}
+          disabled={deleting || saving}
+          className="justify-self-start rounded-xl border border-[#f43f5e]/40 bg-[#f43f5e]/10 px-3.5 py-2 text-[13px] font-bold text-[#fda4af] transition-colors hover:bg-[#f43f5e]/20 disabled:opacity-50"
+        >
+          {deleting ? "消しています…" : "この記録を消す"}
+        </button>
+      )}
 
       {err && <p role="alert" className="rounded-lg bg-[#f43f5e]/15 px-2.5 py-1.5 text-xs font-bold">{err}</p>}
       <div
@@ -309,6 +352,12 @@ export function RecordItem({ r, today, people }: { r: SalesRecord; today: string
         </div>
       )}
       {r.note && <p className="whitespace-pre-wrap break-words text-xs">{r.note}</p>}
+      {r.followup && (
+        <p className="whitespace-pre-wrap break-words text-xs">
+          <span className="text-muted">申し送り：</span>
+          {r.followup}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
         <button type="button" onClick={() => sales?.openRecord({ targets: [{ name: r.officeName, nos: r.nos }], initial: r, people })} className="underline underline-offset-2">
           直す

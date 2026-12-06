@@ -76,7 +76,7 @@ type Fonts = { r: PDFFont; b: PDFFont };
 /** 報告書に出てくる文字（見出し・表の題・数字・中身）。これだけを書体から切り出す */
 const FIXED_TEXT =
   "営業活動報告書事業所対象期間担当者作成日管理者確認全員1.実績のまとめ2.訪問の記録3.所感・来月の方針訪問件数に会えた不在訪問した" +
-  "か所件先の内訳渡した物担当別なしNo.日付内容反応記録者結果面会この月はありません続きはアプリで見てください（）〜：・/、" +
+  "か所件先の内訳渡した物担当別なしNo.日付内容反応記録者結果面会この月はありません続きはアプリで見てください（）〜：・/、申し送り【】" +
   "日月火水木金土年　" +
   " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~…";
 
@@ -85,7 +85,7 @@ function textOf(d: ReportData): string {
   for (const [k] of d.byCategory) parts.push(k);
   for (const [k] of d.summary.handed) parts.push(k);
   for (const [k] of d.summary.by) parts.push(k);
-  for (const r of d.rows) parts.push(r.officeName, r.category ?? "", r.person ?? "", r.handed.join("、"), r.note ?? "", r.by ?? "", r.time ?? "");
+  for (const r of d.rows) parts.push(r.officeName, r.category ?? "", r.person ?? "", r.handed.join("、"), r.note ?? "", r.followup ?? "", r.by ?? "", r.time ?? "");
   return [...new Set([...parts.join("")])].join("");
 }
 
@@ -148,7 +148,7 @@ function cells(r: ReportRow, i: number, f: Fonts): Line[][] {
     // 渡した物は1行に1つ（途中で折れて読みにくくならないように）
     r.handed.flatMap((h) => lines(h, 4)),
     [r.absent ? { s: "不在", color: ABSENT, bold: true } : { s: "面会" }],
-    lines(r.note ?? "", 6),
+    [...lines(r.note ?? "", 6), ...(r.followup ? lines(`【申し送り】${r.followup}`, 6, { color: GRAY }) : [])],
     lines(r.by ?? "", 7),
   ];
 }
@@ -323,7 +323,7 @@ const VISIT_TEXT =
 
 function visitTextOf(d: VisitReportData): string {
   const parts: string[] = [FIXED_TEXT, VISIT_TEXT, d.company, d.office?.address ?? "", d.office?.tel ?? "", d.office?.corp ?? ""];
-  for (const r of [d.row, ...d.history]) parts.push(r.officeName, r.category ?? "", r.person ?? "", r.handed.join("、"), r.note ?? "", r.by ?? "", r.time ?? "");
+  for (const r of [d.row, ...d.history]) parts.push(r.officeName, r.category ?? "", r.person ?? "", r.handed.join("、"), r.note ?? "", r.followup ?? "", r.by ?? "", r.time ?? "");
   return [...new Set([...parts.join("")])].join("");
 }
 
@@ -462,7 +462,11 @@ export async function renderVisitPdf(d: VisitReportData): Promise<Uint8Array> {
   heading("2. 内容・反応");
   const histRows = Math.max(1, d.history.length);
   // 下に「これまでの訪問」と「所感」を残す分を引いた高さまで
-  const reserve = 22 + 16 + histRows * 32 + 16 + 22 + 80;
+  // 4. に載せる申し送り（罫線1本に1行）
+  const FU_STEP = 20;
+  const fuLines = wrap(r.followup ?? "", f.r, 9.5, CW - 24);
+  const fuNeed = r.followup ? Math.min(12, fuLines.length + 1) * FU_STEP + 8 : 80;
+  const reserve = 22 + 16 + histRows * 32 + 16 + 22 + fuNeed;
   const noteMaxH = Math.max(60, y - bottom - reserve);
   {
     const fs = 9.5;
@@ -508,7 +512,7 @@ export async function renderVisitPdf(d: VisitReportData): Promise<Uint8Array> {
         [h.absent ? { s: "不在", color: ABSENT, bold: true } : { s: "面会" }],
         one(h.person ?? "", 2).map((s) => ({ s })),
         one(h.handed.join("・"), 3).map((s) => ({ s })),
-        one(h.note ?? "", 4).map((s) => ({ s })),
+        one([h.note, h.followup ? `【申し送り】${h.followup}` : ""].filter(Boolean).join(" "), 4).map((s) => ({ s })),
         one(h.by ?? "", 5).map((s) => ({ s })),
       ];
       const rh = Math.max(...cs.map((c) => c.length)) * LH + PAD * 2;
@@ -533,9 +537,15 @@ export async function renderVisitPdf(d: VisitReportData): Promise<Uint8Array> {
   heading("4. 所感・次回への申し送り");
   const boxH = Math.max(60, y - bottom - 6);
   rect(page, M, y, CW, boxH);
-  const step = 20;
-  for (let ly = y - step; ly > y - boxH + 4; ly -= step) {
+  const step = FU_STEP;
+  const slots = Math.floor((boxH - 4) / step);
+  let fu = r.followup ? fuLines : [];
+  if (fu.length > slots) fu = [...fu.slice(0, Math.max(0, slots - 1)), "…（続きはアプリで見てください）"];
+  for (let i = 1; y - step * i > y - boxH + 4; i++) {
+    const ly = y - step * i;
     page.drawLine({ start: { x: M + 8, y: ly }, end: { x: W - M - 8, y: ly }, thickness: 0.4, color: rgb(0.85, 0.87, 0.89) });
+    const t = fu[i - 1];
+    if (t) text(page, t, M + 12, ly + 13.5, 9.5, f.r, t.startsWith("…（続き") ? GRAY : INK);
   }
 
   const foot = `${d.company}　営業訪問報告書（${r.date}・${r.officeName}）`;
