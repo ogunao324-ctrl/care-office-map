@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { checkPassword, createSession, safeNext, verifySession } from "../auth";
 import { redisFromEnv } from "../server/store";
 import { buildReport, buildVisitReport, reportFileName, visitFileName } from "../report";
+import { isSearchTarget } from "../search-target";
 import {
   addDays,
   daysBetween,
@@ -300,4 +301,11 @@ test("所感・次回への申し送り", () => {
   const csv = toCsv([rec({ followup: "再訪する" })]);
   assert.match(csv.split("\r\n")[0], /所感・次回への申し送り/);
   assert.match(csv.split("\r\n")[1], /再訪する/);
+});
+
+test("右上の検索はケアマネ・相談支援だけ", () => {
+  assert.equal(isSearchTarget({ categories: ["cm"] }), true);
+  assert.equal(isSearchTarget({ categories: ["hh", "cs"] }), true);
+  assert.equal(isSearchTarget({ categories: ["hh", "vn"] }), false);
+  assert.equal(isSearchTarget({ categories: ["dv"] }), false);
 });

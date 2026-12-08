@@ -7,6 +7,7 @@
 
 import { useMemo, useState } from "react";
 import { formatDistance } from "@/lib/offices";
+import { isSearchTarget } from "@/lib/search-target";
 import { searchKey } from "@/lib/search-text";
 import type { Row } from "./OfficeList";
 import { ServiceChip } from "./ui";
@@ -19,8 +20,8 @@ export function SearchJump({ rows, onPick, autoFocus }: { rows: Row[]; onPick: (
   const hits = useMemo(() => {
     const q = searchKey(query.trim()).replace(/\s/g, "");
     if (!q) return { list: [] as Row[], total: 0 };
-    // 事業所名（と読み）だけで当てる
-    const all = rows.filter((o) => o.key.replace(/\s/g, "").includes(q));
+    // ケアマネ（居宅介護支援）・相談支援の事業所だけを、事業所名（と読み）で当てる（2026-12-08、ユーザーの指示）
+    const all = rows.filter((o) => isSearchTarget(o) && o.key.replace(/\s/g, "").includes(q));
     all.sort((a, b) => (a.distance ?? 99) - (b.distance ?? 99));
     return { list: all.slice(0, MAX), total: all.length };
   }, [rows, query]);
@@ -39,7 +40,7 @@ export function SearchJump({ rows, onPick, autoFocus }: { rows: Row[]; onPick: (
           enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="事業所名で探す"
+          placeholder="ケアマネ・相談支援の事業所名で探す"
           aria-label="事業所を検索"
           className="has-custom-clear min-w-0 flex-1 bg-transparent py-2.5 text-base outline-none placeholder:text-muted/70"
         />

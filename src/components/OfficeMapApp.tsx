@@ -67,6 +67,7 @@ import { SalesPanel, sortSales, type SalesItem, type SalesSort } from "./SalesPa
 import { downloadCsv, SALES_TARGETS, SalesBoard, salesOffices, type SalesTargetCat, type SalesView } from "./SalesBoard";
 import { LogPage } from "./LogPage";
 import { ShareApp } from "./ShareApp";
+import { isSearchTarget } from "@/lib/search-target";
 import { SalesLog } from "./SalesLog";
 import { SalesContext, useSalesStore, type RecordRequest, type SalesApi } from "./useSales";
 import { RecordPage } from "./RecordPage";
@@ -404,7 +405,8 @@ export function OfficeMapApp() {
     for (const o of rows) {
       const inRange = o.distance != null ? o.distance <= radius + 1e-9 : true;
       if (!inRange) continue;
-      if (q && !o.key.replace(/\s/g, "").includes(q)) continue;
+      // 言葉で探すときは、ケアマネ（居宅介護支援）・相談支援の事業所だけ（2026-12-08、ユーザーの指示）
+      if (q && !(isSearchTarget(o) && o.key.replace(/\s/g, "").includes(q))) continue;
       let on = false;
       for (const c of o.categories) {
         counts[c]++;
@@ -960,7 +962,7 @@ export function OfficeMapApp() {
                   setQuery(e.target.value);
                   setShown(PAGE);
                 }}
-                placeholder="事業所名で探す"
+                placeholder="ケアマネ・相談支援の事業所名で探す"
                 aria-label="事業所を検索"
                 className="has-custom-clear min-w-0 flex-1 bg-transparent py-2.5 text-base outline-none placeholder:text-muted/70"
               />

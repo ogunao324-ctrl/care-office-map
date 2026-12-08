@@ -225,7 +225,7 @@ export function SalesForm({
           onChange={(e) => setNote(e.target.value)}
           maxLength={2000}
           rows={page ? 6 : 4}
-          placeholder={"例：空き状況の案内を渡し、火・木の午前に身体介護で入れると伝えた。\n週2回の生活援助で入れる事業所を探している方がいるとのこと。来週、電話で連絡をもらえる。\n担当の方は午前中なら事務所にいることが多い。"}
+          placeholder={"例：ヘルパーの人数や有資格者の比率などを伝えたところ、好印象の反応が見られた。\nケアマネジャーが4人在籍しているとのこと。"}
           className={`${INPUT} resize-y`}
         />
       </div>
@@ -237,7 +237,7 @@ export function SalesForm({
           onChange={(e) => setFollowup(e.target.value)}
           maxLength={1000}
           rows={3}
-          placeholder="例：来月の空き状況を持って再訪。午前中なら担当の方がいることが多い"
+          placeholder="例：まだお会いできていないケアマネさんが多数いるので、また日を置いて営業すると良さそう。"
           className={`${INPUT} resize-y`}
         />
         <span className="text-[11px] text-muted">営業訪問報告書（PDF）の「4. 所感・次回への申し送り」に載ります。</span>
