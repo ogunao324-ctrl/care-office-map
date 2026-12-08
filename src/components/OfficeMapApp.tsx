@@ -89,8 +89,9 @@ type Mode = "list" | "sales" | "gap" | "trend" | "corp" | "compete";
  * 「その他の分析」に畳む（2026-12-05、ユーザーの指示）。「|」は2行に折れるときの区切り
  */
 const MODES: { id: Mode; label: string; main?: boolean }[] = [
-  { id: "list", label: "さがす", main: true },
+  // 営業マップを左、さがすを右（2026-12-08、ユーザーの指示）
   { id: "sales", label: "営業マップ", main: true },
+  { id: "list", label: "さがす", main: true },
   { id: "gap", label: "需要と|競合" },
   { id: "trend", label: "競合の|動き" },
   { id: "corp", label: "法人の|勢力" },
@@ -347,7 +348,8 @@ export function OfficeMapApp() {
     return data.offices.map((o) => ({
       ...o,
       distance: o.lat != null && o.lng != null ? distanceKm(data.center, { lat: o.lat, lng: o.lng }) : null,
-      key: `${searchKey([o.name, o.kana, o.corp, o.address].filter(Boolean).join(" "))} ${digitsOnly(o.tel)} ${digitsOnly(o.fax)}`,
+      // 検索は事業所名（と読み）だけで当てる（法人名・住所・電話では当てない。2026-12-08、ユーザーの指示）
+      key: searchKey([o.name, o.kana].filter(Boolean).join(" ")),
     }));
   }, [data]);
 
@@ -397,13 +399,12 @@ export function OfficeMapApp() {
 
   const { visible, counts } = useMemo(() => {
     const q = searchKey(query.trim()).replace(/\s/g, "");
-    const qDigits = digitsOnly(query);
     const counts: Record<CategoryId, number> = categoryRecord(0);
     const visible: Row[] = [];
     for (const o of rows) {
       const inRange = o.distance != null ? o.distance <= radius + 1e-9 : true;
       if (!inRange) continue;
-      if (q && !o.key.replace(/\s/g, "").includes(q) && !(qDigits.length >= 3 && o.key.includes(qDigits))) continue;
+      if (q && !o.key.replace(/\s/g, "").includes(q)) continue;
       let on = false;
       for (const c of o.categories) {
         counts[c]++;
@@ -959,7 +960,7 @@ export function OfficeMapApp() {
                   setQuery(e.target.value);
                   setShown(PAGE);
                 }}
-                placeholder="事業所名・法人名・住所・電話番号"
+                placeholder="事業所名で探す"
                 aria-label="事業所を検索"
                 className="has-custom-clear min-w-0 flex-1 bg-transparent py-2.5 text-base outline-none placeholder:text-muted/70"
               />

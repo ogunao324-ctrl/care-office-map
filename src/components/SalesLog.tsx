@@ -219,13 +219,13 @@ export function SalesForm({
       </Check>
 
       <div className="grid gap-1.5">
-        <span className={label}>記録（反応・聞いた話）</span>
+        <span className={label}>記録（反応・聞いた話・伝えたこと）</span>
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={2000}
-          rows={4}
-          placeholder="例：火曜午前の身体介護を探している。月末に空き状況をFAXしてほしいとのこと（利用者の氏名は書かない）"
+          rows={page ? 6 : 4}
+          placeholder={"例：空き状況の案内を渡し、火・木の午前に身体介護で入れると伝えた。\n週2回の生活援助で入れる事業所を探している方がいるとのこと。来週、電話で連絡をもらえる。\n担当の方は午前中なら事務所にいることが多い。"}
           className={`${INPUT} resize-y`}
         />
       </div>
